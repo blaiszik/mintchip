@@ -243,7 +243,7 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
 
     cells: list[Segment] = []
     ref = s["reference"]
-    if o.braille and not o.ascii:
+    if o.matrix and not o.ascii:
         r_idx = (
             min(s["bins"] - 1, int((ref - lo) / (hi - lo) * s["bins"]))
             if ref is not None and lo <= ref <= hi

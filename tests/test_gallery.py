@@ -40,15 +40,34 @@ def test_every_chip_is_documented(outputs: dict) -> None:
     baseline = (ROOT / "gallery/output/baseline.html").read_text(encoding="utf-8")
     for entry in mc.CATALOG:
         kind = entry["name"]
-        assert f'<a id="{kind}"></a>' in text and f"output/cards/{kind}.svg" in text, kind
+        assert f"[`{kind}`](#{kind})" in text, f"{kind} missing from gallery TOC"
+        assert f'<a id="{kind}"></a>' in text, kind
+        assert f"output/cards/{kind}_light.svg" in text, kind
+        assert f"output/cards/{kind}_dark.svg" in text, kind
         assert f'id="{kind}"' in index and f">{kind}</div>" in baseline, kind
+
+
+def test_gallery_links_live_pages() -> None:
+    text = GALLERY_README.read_text(encoding="utf-8")
+    assert "https://blaiszik.github.io/mintchip/" in text
+    assert "https://blaiszik.github.io/mintchip/baseline.html" in text
+    assert "(output/index.html)" not in text
+    assert "(output/baseline.html)" not in text
 
 
 def test_markdown_images_are_committed_files() -> None:
     text = GALLERY_README.read_text(encoding="utf-8")
-    for src in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text):
+    md_images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
+    img_srcs = re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', text)
+    source_srcs = re.findall(r'<source\b[^>]*\bsrcset="([^"]+)"', text)
+    images = md_images + img_srcs + source_srcs
+    assert images, "gallery/README.md shows images"
+    for src in images:
         assert not src.startswith(("data:", "http")), src
         assert (GALLERY_README.parent / src).is_file(), src
+    for src in img_srcs:
+        if src.endswith(".svg"):
+            assert src.endswith("_light.svg"), f"fallback <img> must be static light SVG: {src}"
 
 
 def test_standalone_chips_adapt_to_light_and_dark(outputs: dict) -> None:
@@ -79,6 +98,11 @@ def test_composed_images_show_chips_at_their_real_size(outputs: dict) -> None:
 
 def test_index_is_a_mintchip_document(outputs: dict) -> None:
     page = outputs[ROOT / "gallery/output/index.html"]
-    assert mc.css() in page and 'class="mc-doc"' in page and "<script" not in page
+    assert mc.css() in page and 'class="mc-doc"' in page
+    assert 'class="mc-bar"' in page
+    for scheme in ("", "light", "dark", "mint", "mint_dark"):
+        assert f'data-set-scheme="{scheme}"' in page
+    assert 'class="mc-copy"' in page
+    assert "<script src=" not in page and 'href="http' not in page
     ids = re.findall(r' id="(mc-[0-9a-f]{8}-\d+)"', page)
     assert ids and len(ids) == len(set(ids)), "popover ids are unique"

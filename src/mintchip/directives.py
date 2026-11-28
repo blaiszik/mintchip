@@ -773,6 +773,7 @@ def render(
     title: str = "mintchip",
     theme: str = "auto",
     fragment: bool = False,
+    matrix: bool = False,
 ) -> tuple[str, list[Directive]]:
     """Replace every directive in ``text`` with its chip. Formats: ``text``, ``ansi``, ``md``
     (code spans), ``html`` (a full page via ``mintchip.document``, or embeddable ``<p>``
@@ -793,7 +794,14 @@ def render(
     for d, piece in zip(found, pieces[1:], strict=True):
         c = d.chip
         assert c is not None
-        s = c.text(ascii=ascii, compact=compact, color=fmt_name == "ansi", domain=d.domain)
+        s = c.text(
+            ascii=ascii,
+            compact=compact,
+            color=fmt_name == "ansi",
+            domain=d.domain,
+            theme=theme,
+            matrix=matrix,
+        )
         if fmt_name == "md":
             s = f"`` {s} ``" if "`" in s else f"`{s}`"
         out += [s, piece]

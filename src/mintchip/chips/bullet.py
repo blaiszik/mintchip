@@ -70,7 +70,13 @@ BAND_GLYPHS = ("▒", "░", TRACK)
         Param("label", "string", "Say what is measured."),
         Param("unit", "string", "Name the unit of value, target and ranges."),
     ),
-    example={"value": 0.82, "target": 0.9, "label": "SLA attainment"},
+    example={
+        "value": 240,
+        "target": 280,
+        "ranges": [150, 225, 300],
+        "unit": "req/s",
+        "label": "Throughput",
+    },
     size="m",
 )
 def bullet(value, target, *, ranges=None, total=None, label=None, unit=None) -> Built:
@@ -265,7 +271,7 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
     span = hi - lo
     scale = CELLS / span
 
-    if o.braille and not o.ascii:
+    if o.matrix and not o.ascii:
         n_sub = CELLS * 2
         sub_scale = n_sub / span
         fill_subs = round(max(0.0, min(s["value"], hi) - lo) * sub_scale)

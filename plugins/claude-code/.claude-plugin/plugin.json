@@ -1,0 +1,19 @@
+{
+  "name": "mintchip",
+  "version": "0.2.3",
+  "description": "Zero-dependency word-sized graphics for coding agents (sparklines, confidence intervals, deltas, pass/fail strips, shared-scale tables, SWE tool ingestors, and CI benchmark diffs) with native stdio MCP server.",
+  "author": {
+    "name": "Ben Blaiszik"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/blaiszik/mintchip",
+  "keywords": [
+    "sparklines",
+    "word-sized-graphics",
+    "small-multiples",
+    "terminal",
+    "mcp",
+    "agents"
+  ],
+  "skills": "./skills/"
+}

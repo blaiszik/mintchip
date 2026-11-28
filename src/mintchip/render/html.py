@@ -106,6 +106,8 @@ def restates(fact: str, shown: str) -> bool:
 # --- the stylesheet -------------------------------------------------------------------------
 _LIGHT = "--mc-accent:#3B7DDD;--mc-good:#2A9152;--mc-bad:#DC4535;--mc-warn:#B87A00"
 _DARK = "--mc-accent:#5590E8;--mc-good:#31A05C;--mc-bad:#E85A48;--mc-warn:#C08000"
+_MINT = "--mc-accent:#0D8366;--mc-good:#1E7D54;--mc-bad:#C83E4D;--mc-warn:#8A4B76"
+_MINT_DARK = "--mc-accent:#3DD6A8;--mc-good:#52D18A;--mc-bad:#F07178;--mc-warn:#D68FD6"
 _PAPER = {
     "light": "--mc-paper:#FFFFFF;--mc-ink:#1A1D21",
     "dark": "--mc-paper:#14181F;--mc-ink:#E6E9EE",
@@ -157,6 +159,8 @@ color:var(--mc-ink)}}
 @media (prefers-color-scheme:dark){{.mc-page{{{_PAPER["dark"]}}}}}
 [data-mc-scheme="light"],[data-mc-scheme="light"] .mc,.mc[data-mc-scheme="light"],.mc-page[data-mc-scheme="light"]{{color-scheme:light;{_PAPER["light"]};{_LIGHT}}}
 [data-mc-scheme="dark"],[data-mc-scheme="dark"] .mc,.mc[data-mc-scheme="dark"],.mc-page[data-mc-scheme="dark"]{{color-scheme:dark;{_PAPER["dark"]};{_DARK}}}
+[data-mc-scheme="mint"],[data-mc-scheme="mint"] .mc,.mc[data-mc-scheme="mint"],.mc-page[data-mc-scheme="mint"]{{color-scheme:light;{_PAPER["light"]};{_MINT}}}
+[data-mc-scheme="mint_dark"],[data-mc-scheme="mint_dark"] .mc,.mc[data-mc-scheme="mint_dark"],.mc-page[data-mc-scheme="mint_dark"]{{color-scheme:dark;{_PAPER["dark"]};{_MINT_DARK}}}
 .mc-page body{{margin:0}}
 .mc-doc{{display:grid;grid-template-columns:1fr min(34em,100%) 1fr;
 padding:clamp(2em,8vh,4.5em) 1.25em 4em;font:1.0625rem/1.55 system-ui,-apple-system,
@@ -213,8 +217,11 @@ def css(accent: str | None = None) -> str:
         raise ChipError(
             f"mintchip.css: {e}.", fix_hint="Pass a hex colour like '#2563EB'."
         ) from None
-    return _CSS.replace("--mc-accent:#3B7DDD", f"--mc-accent:{colour}").replace(
-        "--mc-accent:#5590E8", f"--mc-accent:{colour}"
+    return (
+        _CSS.replace("--mc-accent:#3B7DDD", f"--mc-accent:{colour}")
+        .replace("--mc-accent:#5590E8", f"--mc-accent:{colour}")
+        .replace("--mc-accent:#0D8366", f"--mc-accent:{colour}")
+        .replace("--mc-accent:#3DD6A8", f"--mc-accent:{colour}")
     )
 
 
@@ -268,9 +275,9 @@ def document(
         parts.append(f'<footer class="mc-src">Source: {html.escape(source)}</footer>')
     scheme = {
         "dark": "dark",
-        "mint_dark": "dark",
+        "mint_dark": "mint_dark",
         "light": "light",
-        "mint": "light",
+        "mint": "mint",
         "mono": "light",
     }.get(name)
     return _shell(title or "mintchip", "\n".join(parts), scheme, accent=accent, compact=compact)
@@ -291,12 +298,17 @@ def _shell(
 ) -> str:
     cls = "mc-page mc-compact" if compact else "mc-page"
     attr = f' data-mc-scheme="{scheme}"' if scheme else ""
+    meta_scheme = (
+        "dark"
+        if scheme in ("dark", "mint_dark")
+        else ("light" if scheme in ("light", "mint") else "light dark")
+    )
     style = css(accent) + (_COMPACT_CSS if compact else "")
     sync = f"\n<script>{_THEME_SYNC_JS}</script>" if compact and scheme is None else ""
     return (
         f'<!doctype html>\n<html lang="en" class="{cls}"{attr}>\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-        f'<meta name="color-scheme" content="{scheme or "light dark"}">\n'
+        f'<meta name="color-scheme" content="{meta_scheme}">\n'
         f"<title>{html.escape(title)}</title>\n<style>{style}</style>\n</head>\n"
         f'<body>\n<main class="mc-doc">\n{body}\n</main>{sync}\n</body>\n</html>\n'
     )

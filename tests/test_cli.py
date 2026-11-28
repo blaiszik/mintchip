@@ -42,6 +42,8 @@ def test_output_formats() -> None:
     assert run([*base, "--compact"])[1] == c.text(compact=True) + "\n"
     data = json.loads(run([*base, "--format", "json"])[1])
     assert mc.from_dict(data["spec"]).text() == data["text"] == c.text()
+    code_j, out_j, err_j = run([*base, "--json"])
+    assert (code_j, err_j) == (0, "") and json.loads(out_j) == data
     code, out, err = run([*base, "--format", "markdown"])
     assert (code, err) == (0, "") and out == f"`{c.text()}`\n"
     code, out, err = run([*base, "--format", "gfm"])
@@ -277,6 +279,15 @@ def test_cli_ergonomics_version_zero_args_tty_out_html_ascii_and_exports(
     ):
         code, _, err = run(sub_argv, "42\t8\tsrc/a.py\n")
         assert code == 2 and "unknown format" in err and "fix:" in err
+
+    # Every non-kind subcommand's --help renders cleanly without argparse formatting errors
+    from mintchip.cli import COMMANDS
+
+    for cmd in COMMANDS:
+        code_h, out_h, err_h = run([cmd, "--help"])
+        assert (code_h, err_h) == (0, ""), (cmd, err_h)
+        assert f"usage: mintchip {cmd}" in out_h
+        assert "--braille" not in out_h
 
     # Lazy exports in mintchip.__all__ remain callable even after submodule import
     from mintchip.ingest import detect_format

@@ -28,7 +28,7 @@ from .directives import (
     metavar,
     parse_tokens,
 )
-from .render.text_base import ansi_theme, braille_mode
+from .render.text_base import ansi_theme, matrix_mode
 from .spec import REGISTRY, Chip, ChipError, Param
 from .themes import THEMES
 
@@ -53,12 +53,18 @@ OUTPUT = (
         choices=THEME_NAMES,
     ),
     Param("ascii", "bool", "Print pure ASCII.", default=False),
-    Param("braille", "bool", "Use high-res 2×4 Braille glyphs (ignored with --ascii).", default=False),
+    Param(
+        "matrix",
+        "bool",
+        "Use high-res 2×4 dot-matrix glyphs (ignored with --ascii).",
+        default=False,
+    ),
     Param("compact", "bool", "Shorten the value for use mid-sentence.", default=False),
+    Param("json", "bool", "Shorthand for --format json.", default=False),
     Param("strict", "bool", "Exit 1 if the chip has warnings.", default=False),
     Param("out", "string", "Write output to FILE instead of stdout."),
 )
-COMMANDS = ("render", "table", "from", "diff", "guide", "skill", "doctor", "schema", "catalog")
+COMMANDS = ("render", "table", "from", "diff", "mcp", "guide", "skill", "doctor", "schema", "catalog")
 TABLE_EXAMPLE = "mintchip table results.json --col model --col acc:bar --col lift:ci --sort acc"
 
 
@@ -164,9 +170,9 @@ def _normalize_theme(theme: str) -> str:
 def _html_scheme(theme: str) -> str | None:
     return {
         "dark": "dark",
-        "mint_dark": "dark",
+        "mint_dark": "mint_dark",
         "light": "light",
-        "mint": "light",
+        "mint": "mint",
         "mono": "light",
     }.get(theme)
 
@@ -178,18 +184,17 @@ def chip_output(
     ascii: bool = False,
     compact: bool = False,
     theme: str = "auto",
-    braille: bool = False,
+    matrix: bool = False,
 ):
     """The text a kind command prints for ``c`` in ``format``."""
     fmt_name = _normalize_format(format, FORMATS)
     theme_name = _normalize_theme(theme)
     if fmt_name == "text":
-        return c.text(ascii=ascii, compact=compact, braille=braille)
+        return c.text(ascii=ascii, compact=compact, matrix=matrix)
     if fmt_name == "ansi":
-        with ansi_theme(theme_name):
-            return c.text(ascii=ascii, compact=compact, color=True, braille=braille)
+        return c.text(ascii=ascii, compact=compact, color=True, theme=theme_name, matrix=matrix)
     if fmt_name == "md":
-        return _code_span(c.text(ascii=ascii, compact=compact, braille=braille))
+        return _code_span(c.text(ascii=ascii, compact=compact, matrix=matrix))
     if fmt_name == "svg":
         svg = c.svg(theme=theme_name, standalone=True)
         if not svg:
@@ -236,7 +241,8 @@ def _cmd_kind(kind: str, tokens: Sequence[str]) -> int:
     try:
         kw = parse_tokens(kind, norm_tokens, extra=OUTPUT, style="cli")
         opts = {p.name: kw.pop(p.name, p.default) for p in OUTPUT}
-        fmt_name = _normalize_format(opts["format"], FORMATS)
+        raw_fmt = "json" if opts["json"] else opts["format"]
+        fmt_name = _normalize_format(raw_fmt, FORMATS)
         theme_name = _normalize_theme(opts["theme"])
         c = REGISTRY[kind].fn(**kw)
         text = chip_output(
@@ -245,7 +251,7 @@ def _cmd_kind(kind: str, tokens: Sequence[str]) -> int:
             ascii=opts["ascii"],
             compact=opts["compact"],
             theme=theme_name,
-            braille=opts["braille"],
+            matrix=opts["matrix"],
         )
         _write_output(text, opts["out"])
     except ChipError as e:
@@ -262,8 +268,8 @@ def _cmd_render(args: argparse.Namespace) -> int:
         theme_name = _normalize_theme(getattr(args, "theme", "auto"))
         text = _read(args.file)
         title = args.title or (Path(args.file).stem if args.file != "-" else "mintchip")
-        use_braille = bool(getattr(args, "braille", False) and not args.ascii)
-        with ansi_theme(theme_name), braille_mode(use_braille):
+        use_matrix = bool(getattr(args, "matrix", False) and not args.ascii)
+        with ansi_theme(theme_name), matrix_mode(use_matrix):
             out, found = directives.render(
                 text,
                 format=fmt_name,
@@ -272,6 +278,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
                 title=title,
                 theme=theme_name,
                 fragment=args.fragment,
+                matrix=use_matrix,
             )
         _write_output(out, args.out, raw=(fmt_name != "html"))
     except ChipError as e:
@@ -417,7 +424,8 @@ def _table_rows(path: str) -> Any:
 
 def _cmd_table(args: argparse.Namespace) -> int:
     try:
-        fmt_name = _normalize_format(args.format, ("text", "ansi", "md", "html", "json"))
+        raw_fmt = "json" if getattr(args, "as_json", False) else args.format
+        fmt_name = _normalize_format(raw_fmt, ("text", "ansi", "md", "html", "json"))
         theme_name = _normalize_theme(getattr(args, "theme", "auto"))
         columns = table_columns(args.col, args.set)
         t = mc.table(
@@ -430,11 +438,11 @@ def _cmd_table(args: argparse.Namespace) -> int:
             highlight=args.highlight or None,
             baseline=args.baseline,
         )
-        use_braille = bool(getattr(args, "braille", False) and not args.ascii)
+        use_matrix = bool(getattr(args, "matrix", False) and not args.ascii)
         if fmt_name == "json":
             text = json.dumps(t.to_dict(), indent=2, ensure_ascii=args.ascii)
         elif fmt_name == "md":
-            text = t.markdown(ascii=args.ascii, braille=use_braille)
+            text = t.markdown(ascii=args.ascii, matrix=use_matrix)
         elif fmt_name == "html":
             table_html = t.html(theme=theme_name)
             if args.fragment:
@@ -448,13 +456,13 @@ def _cmd_table(args: argparse.Namespace) -> int:
                     _html_scheme(theme_name),
                 )
         else:
-            with ansi_theme(theme_name):
-                text = t.text(
-                    ascii=args.ascii,
-                    color=fmt_name == "ansi",
-                    width=args.width,
-                    braille=use_braille,
-                )
+            text = t.text(
+                ascii=args.ascii,
+                color=fmt_name == "ansi",
+                width=args.width,
+                theme=theme_name,
+                matrix=use_matrix,
+            )
         _write_output(text, args.out)
     except ChipError as e:
         return _error(e, TABLE_EXAMPLE)
@@ -468,13 +476,14 @@ def _cmd_diff_with_theme(args: argparse.Namespace) -> int:
 
     try:
         theme_name = _normalize_theme(getattr(args, "theme", "auto"))
-        fmt_name = _normalize_format(args.format, _diff.OUTPUT_FORMATS)
+        raw_fmt = "json" if getattr(args, "as_json", False) else args.format
+        fmt_name = _normalize_format(raw_fmt, _diff.OUTPUT_FORMATS)
     except ChipError as e:
         return _error(e, "mintchip diff base.json head.json")
 
     if fmt_name != "html" or theme_name == "auto":
-        use_braille = bool(getattr(args, "braille", False) and not getattr(args, "ascii", False))
-        with ansi_theme(theme_name), braille_mode(use_braille):
+        use_matrix = bool(getattr(args, "matrix", False) and not getattr(args, "ascii", False))
+        with ansi_theme(theme_name), matrix_mode(use_matrix):
             return _diff.cmd_diff(args)
 
     if args.fail_on_regression is not None and args.fail_on_regression < 0:
@@ -533,13 +542,14 @@ def _cmd_from_with_theme(args: argparse.Namespace) -> int:
 
     try:
         theme_name = _normalize_theme(getattr(args, "theme", "auto"))
-        fmt_name = _normalize_format(args.format, _ingest.OUTPUT_FORMATS)
+        raw_fmt = "json" if getattr(args, "as_json", False) else args.format
+        fmt_name = _normalize_format(raw_fmt, _ingest.OUTPUT_FORMATS)
     except ChipError as e:
         return _error(e, "mintchip from auto bench.json")
 
     if fmt_name != "html" or theme_name == "auto":
-        use_braille = bool(getattr(args, "braille", False) and not getattr(args, "ascii", False))
-        with ansi_theme(theme_name), braille_mode(use_braille):
+        use_matrix = bool(getattr(args, "matrix", False) and not getattr(args, "ascii", False))
+        with ansi_theme(theme_name), matrix_mode(use_matrix):
             return _ingest.cmd_from(args)
 
     try:
@@ -645,11 +655,15 @@ def _cmd_schema(args: argparse.Namespace) -> int:
 # --- catalog and guide ----------------------------------------------------------------------
 def _cmd_catalog(args: argparse.Namespace) -> int:
     rows = []
-    use_braille = bool(getattr(args, "braille", False) and not args.ascii)
+    use_matrix = bool(getattr(args, "matrix", False) and not args.ascii)
     for entry in mc.CATALOG:
         example = mc.REGISTRY[entry["name"]].example_chip()
         rows.append(
-            {**entry, "spec": example.to_dict(), "text": example.text(ascii=args.ascii, braille=use_braille)}
+            {
+                **entry,
+                "spec": example.to_dict(),
+                "text": example.text(ascii=args.ascii, matrix=use_matrix),
+            }
         )
     if args.json:
         _out(json.dumps(rows, indent=2, ensure_ascii=args.ascii))
@@ -764,9 +778,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--theme", default="auto", metavar="THEME", help=_THEME_HELP)
     p.add_argument("--ascii", action="store_true", help="Pure ASCII chips.")
     p.add_argument(
-        "--braille",
+        "--matrix",
         action="store_true",
-        help="Use high-res 2×4 Braille glyphs (ignored with --ascii).",
+        help="Use high-res 2×4 dot-matrix glyphs (ignored with --ascii).",
     )
     p.add_argument("--compact", action="store_true", help="Shorter chip values.")
     p.add_argument("--strict", action="store_true", help="Exit 1 on any warning.")
@@ -818,15 +832,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Target width for text output (default: 80).")  # fmt: skip
     p.add_argument("--format", default="text",
                    help="text (default), ansi, md (or markdown), html or json.")  # fmt: skip
+    p.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Shorthand for --format json.",
+    )
     p.add_argument("--theme", default="auto", metavar="THEME", help=_THEME_HELP)
     p.add_argument("--fragment", action="store_true",
                    help="Emit bare HTML without the page shell (for --format html).")  # fmt: skip
     p.add_argument("-o", "--out", metavar="FILE", help="Write output to FILE instead of stdout.")
     p.add_argument("--ascii", action="store_true", help="Pure ASCII.")
     p.add_argument(
-        "--braille",
+        "--matrix",
         action="store_true",
-        help="Use high-res 2×4 Braille glyphs (ignored with --ascii).",
+        help="Use high-res 2×4 dot-matrix glyphs (ignored with --ascii).",
     )
     p.add_argument("--strict", action="store_true", help="Exit 1 on any warning.")
     p.set_defaults(func=_cmd_table, _parser=p)
@@ -845,36 +865,38 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("catalog", help="List every chip with its example rendered as text.")
     p.add_argument("--ascii", action="store_true", help="Print pure ASCII.")
     p.add_argument(
-        "--braille",
+        "--matrix",
         action="store_true",
-        help="Use high-res 2×4 Braille glyphs (ignored with --ascii).",
+        help="Use high-res 2×4 dot-matrix glyphs (ignored with --ascii).",
     )
     p.add_argument("--json", action="store_true", help="Print the catalog as JSON.")
     p.set_defaults(func=_cmd_catalog, _parser=p)
 
     from . import diff as _diff
     from . import doctor as _doctor
+    from . import mcp_server as _mcp
     from . import skill as _skill
     from .ingest import add_from_parser as _add_from_parser
 
     from_p = _add_from_parser(sub, _Help)
     from_p.add_argument("--theme", default="auto", metavar="THEME", help=_THEME_HELP)
     from_p.add_argument(
-        "--braille",
+        "--matrix",
         action="store_true",
-        help="Use high-res 2×4 Braille glyphs (ignored with --ascii).",
+        help="Use high-res 2×4 dot-matrix glyphs (ignored with --ascii).",
     )
     from_p.set_defaults(func=_cmd_from_with_theme, _parser=from_p)
 
     diff_p = _diff.add_diff_parser(sub, _Help)
     diff_p.add_argument("--theme", default="auto", metavar="THEME", help=_THEME_HELP)
     diff_p.add_argument(
-        "--braille",
+        "--matrix",
         action="store_true",
-        help="Use high-res 2×4 Braille glyphs (ignored with --ascii).",
+        help="Use high-res 2×4 dot-matrix glyphs (ignored with --ascii).",
     )
     diff_p.set_defaults(func=_cmd_diff_with_theme, _parser=diff_p)
 
+    _mcp.add_mcp_parser(sub, _Help)
     _skill.add_skill_parser(sub, _Help)
     _doctor.add_doctor_parser(sub, _Help)
 

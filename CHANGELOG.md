@@ -4,6 +4,21 @@ All notable changes to `mintchip` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once 1.0 is reached.
 
+## [0.2.3] - 2026-11-28
+
+### Added
+- **Zero-dependency native stdio MCP server (`mintchip mcp`) & agent extensions:** Pure-stdlib JSON-RPC 2.0 MCP server exposing 5 schema-backed tools (`mintchip_chip`, `mintchip_render`, `mintchip_table`, `mintchip_from`, `mintchip_diff`), plus `mintchip mcp --install/--status/--print-config/--dry-run/--json`, Claude Code plugin (`.claude-plugin/marketplace.json`, `plugins/claude-code/`), and Gemini CLI / Antigravity extension (`gemini-extension.json`, `GEMINI.md`).
+- **First-class `theme=` on `Chip.text()` and `Table.text()`:** Pass `theme="mint_dark"` (or any `Theme`) directly alongside `color=True` without importing private helpers.
+- **Natural ingestor aliases & `--json` shorthand:** `mintchip from` now accepts `pytest-benchmark`, `git`, `go`, `cargo`, `actions`, and `trace` aliases; `--json` shorthand (`--format json`) works across chip subcommands, `table`, `from`, and `diff`.
+- **HTML `mint` / `mint_dark` CSS schemes:** Added `[data-mc-scheme="mint"]` and `[data-mc-scheme="mint_dark"]` rules to `mintchip.css()` matching `THEMES["mint"]` and `THEMES["mint_dark"]`.
+- **Upgraded `mintchip doctor`:** Added 2×4 dot-matrix probes, `PATH` verification, installed agent skill checks, and optional companion `mintfig` availability reporting.
+
+### Changed
+- **Unified `--matrix` / `matrix=` naming:** Renamed `--braille` / `braille=` / `braille_mode` to `--matrix` / `matrix=` / `matrix_mode` across the CLI, Python API, and docs for cross-package consistency with `mintfig`.
+- **Fixed `heat --matrix` visual identity:** Replaced bottom-aligned bar-height masks with uniform full-height 2×4 dot-density stipple patterns paired with 24-bit color ramps, keeping `heat` visually distinct from `spark` and `hist`.
+- **Distinct `bullet` catalog example:** Updated `bullet`'s registered example (`240 req/s` vs `280 req/s` target on `(150, 225, 300)` ranges) so `bar` and `bullet` are clearly distinct in catalogs and docs.
+- **Hardened agent guide & snippet:** Updated `mintchip guide --agents` (< 900 chars) with negative-trigger guardrails, `mintchip from auto`, and `mintchip diff`, and updated PyPI classifier to `4 - Beta`.
+
 ## [0.2.2] - 2026-11-27
 
 ### Added

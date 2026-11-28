@@ -103,11 +103,21 @@ def test_warnings_detail_and_no_details() -> None:
 def test_css_tokens_and_dark_values_read_on_both_surfaces() -> None:
     s = mc.css()
     assert "color-scheme:light dark" in s and "prefers-color-scheme:dark" in s
+    # Default auto (:root + prefers-color-scheme:dark) tokens must read on both surfaces.
+    auto_head = s.split(".mc{", 1)[0]
     for role in ("accent", "good", "bad", "warn"):
-        values = re.findall(rf"--mc-{role}:(#[0-9A-Fa-f]{{6}})", s)
+        values = re.findall(rf"--mc-{role}:(#[0-9A-Fa-f]{{6}})", auto_head)
         assert len(set(values)) == 2, role
         for v in values:
             assert contrast_ratio(v, "#FFFFFF") >= 3 and contrast_ratio(v, "#14181F") >= 3
+    # Mint and mint_dark scheme tokens match THEMES and pass WCAG AA on their surfaces.
+    for scheme, ground in (("mint", "#FFFFFF"), ("mint_dark", "#14181F")):
+        th = mc.THEMES[scheme]
+        block = s.split(f'.mc-page[data-mc-scheme="{scheme}"]{{', 1)[1].split("}", 1)[0]
+        for role in ("accent", "good", "bad", "warn"):
+            colour = getattr(th, role)
+            assert f"--mc-{role}:{colour}" in block
+            assert contrast_ratio(colour, ground) >= 4.5
     assert ".mc-pop" in s and ".mc-table" in s and "34em" in s
     assert "box-shadow" not in s and "<" not in s
 
@@ -165,14 +175,21 @@ def test_document_theme_and_errors() -> None:
 
 def test_css_ancestor_schemes_accent_and_table_emphasis() -> None:
     s = mc.css()
-    for scheme in ("light", "dark"):
+    for scheme in ("light", "dark", "mint", "mint_dark"):
         assert f'[data-mc-scheme="{scheme}"],[data-mc-scheme="{scheme}"] .mc,' in s
         assert f'.mc[data-mc-scheme="{scheme}"],.mc-page[data-mc-scheme="{scheme}"]' in s
     assert ".mc-table tr.mc-highlight" in s and ".mc-table tr.mc-baseline" in s
 
+    # document() with theme="mint"/"mint_dark" sets matching data-mc-scheme and valid color-scheme meta
+    mint_doc = mc.document("t", ["x"], theme="mint")
+    assert 'data-mc-scheme="mint"' in mint_doc and '<meta name="color-scheme" content="light">' in mint_doc
+    mint_dark_doc = mc.document("t", ["x"], theme="mint_dark")
+    assert 'data-mc-scheme="mint_dark"' in mint_dark_doc and '<meta name="color-scheme" content="dark">' in mint_dark_doc
+
     styled = mc.css(accent="#2563EB")
     assert "--mc-accent:#2563EB" in styled
     assert "--mc-accent:#3B7DDD" not in styled and "--mc-accent:#5590E8" not in styled
+    assert "--mc-accent:#0D8366" not in styled and "--mc-accent:#3DD6A8" not in styled
     assert mc.css("#2563EB") == styled
     with pytest.raises(mc.ChipError, match="accent"):
         mc.css(accent="blue")

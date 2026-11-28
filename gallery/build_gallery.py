@@ -27,6 +27,7 @@ import json
 import re
 import shlex
 import sys
+import tempfile
 import textwrap
 from html.parser import HTMLParser
 from pathlib import Path
@@ -464,6 +465,100 @@ CHIPS: dict[str, dict[str, Any]] = {
             ("All skipped", ["status", "0", "0", "12"]),
         ],
     },
+}
+
+# Data for the README SWE pipes, CI benchmark diffs, and 24-bit terminal matrix showcase.
+MATRIX_TABLE_ROWS: list[dict[str, Any]] = [
+    {
+        "variant": "retrieval",
+        "acc": 0.82,
+        "lift": [0.08, 0.05, 0.11],
+        "loss": LOSS["retrieval"],
+        "p95": [12, 18, 34, 68, 95, 78, 40, 18],
+    },
+    {
+        "variant": "reranker",
+        "acc": 0.79,
+        "lift": [0.05, 0.02, 0.08],
+        "loss": LOSS["reranker"],
+        "p95": [15, 22, 48, 82, 74, 52, 28, 16],
+    },
+    {
+        "variant": "warmup",
+        "acc": 0.75,
+        "lift": [0.01, -0.02, 0.04],
+        "loss": LOSS["warmup"],
+        "p95": [20, 35, 58, 64, 52, 38, 26, 22],
+    },
+    {
+        "variant": "baseline",
+        "acc": 0.74,
+        "lift": None,
+        "loss": LOSS["baseline"],
+        "p95": [24, 30, 42, 55, 60, 48, 32, 25],
+    },
+]
+
+MATRIX_TABLE_ARGS: list[str] = [
+    "--col", "variant",
+    "--col", "acc:num:accuracy",
+    "--col", "lift:ci:lift, 95% CI",
+    "--col", "loss:spark:val loss",
+    "--col", "p95:heat:hourly p95",
+    "--set", "lift.level=0.95",
+    "--set", "p95.unit=ms",
+    "--highlight", "retrieval",
+    "--baseline", "baseline",
+    "--matrix",
+]
+
+SWE_NUMSTAT = (
+    "142\t18\tsrc/mintchip/mcp_server.py\n"
+    "64\t12\tsrc/mintchip/cli.py\n"
+    "95\t10\ttests/test_mcp_server.py\n"
+    "48\t4\tREADME.md\n"
+)
+
+SWE_HYPERFINE: dict[str, Any] = {
+    "results": [
+        {
+            "command": "mintchip spark ...",
+            "mean": 0.0118,
+            "stddev": 0.0009,
+            "median": 0.0116,
+            "times": [0.0109, 0.0112, 0.0115, 0.0116, 0.0118, 0.0120, 0.0124, 0.0131],
+        },
+        {
+            "command": "mintchip table ...",
+            "mean": 0.0142,
+            "stddev": 0.0011,
+            "median": 0.0140,
+            "times": [0.0131, 0.0135, 0.0139, 0.0140, 0.0142, 0.0147, 0.0151, 0.0160],
+        },
+        {
+            "command": "mintchip render ...",
+            "mean": 0.0129,
+            "stddev": 0.0010,
+            "median": 0.0127,
+            "times": [0.0118, 0.0122, 0.0125, 0.0127, 0.0130, 0.0133, 0.0139, 0.0146],
+        },
+    ]
+}
+
+SWE_DIFF_MAIN: dict[str, Any] = {
+    "results": [
+        {"command": "small", "mean": 0.00192, "times": [0.00188, 0.00190, 0.00192, 0.00194, 0.00196]},
+        {"command": "large", "mean": 0.2120, "times": [0.209, 0.210, 0.212, 0.214, 0.215]},
+        {"command": "nested", "mean": 0.0440, "times": [0.0434, 0.0438, 0.0440, 0.0442, 0.0446]},
+    ]
+}
+
+SWE_DIFF_PR: dict[str, Any] = {
+    "results": [
+        {"command": "small", "mean": 0.00141, "times": [0.00138, 0.00140, 0.00141, 0.00142, 0.00144]},
+        {"command": "large", "mean": 0.1510, "times": [0.148, 0.150, 0.151, 0.152, 0.154]},
+        {"command": "nested", "mean": 0.0472, "times": [0.0466, 0.0470, 0.0472, 0.0475, 0.0477]},
+    ]
 }
 
 # fmt: on
@@ -953,15 +1048,22 @@ def pair_image(slug: str, *, theme: str = "auto") -> str:
     return sheet.svg(f"{PAIRS[slug]['title']}, rendered as HTML by mintchip", theme=theme)
 
 
-def picture_html(light_rel: str, dark_rel: str, alt: str, *, inline: bool = False) -> str:
-    """Theme-aware ``<picture>`` using absolute raw GitHub URLs.
+def picture_html(
+    light_rel: str,
+    dark_rel: str,
+    alt: str,
+    *,
+    inline: bool = False,
+    absolute: bool = True,
+) -> str:
+    """Theme-aware ``<picture>`` using static light/dark SVGs.
 
-    GitHub switches light/dark via ``<source media="(prefers-color-scheme: ...)">``, while PyPI
-    strips ``<picture>``/``<source>`` and renders the light-ink fallback ``<img>`` cleanly on its
-    white background even when the reader's OS is in Dark Mode.
+    When ``absolute=True`` (README.md), URLs use ``RAW_BASE`` so PyPI renders the static light
+    fallback ``<img>`` cleanly on its white background even in OS Dark Mode. When ``absolute=False``
+    (gallery/README.md), paths stay relative to ``gallery/``.
     """
-    light_url = f"{RAW_BASE}/{light_rel}"
-    dark_url = f"{RAW_BASE}/{dark_rel}"
+    light_url = f"{RAW_BASE}/{light_rel}" if absolute else light_rel
+    dark_url = f"{RAW_BASE}/{dark_rel}" if absolute else dark_rel
     esc_alt = html.escape(alt, quote=True)
     if inline:
         return (
@@ -978,6 +1080,133 @@ def picture_html(light_rel: str, dark_rel: str, alt: str, *, inline: bool = Fals
         f'  <img alt="{esc_alt}" src="{light_url}">\n'
         "</picture>"
     )
+
+
+_ANSI_SGR = re.compile(r"\x1b\[([0-9;]*)m")
+_TERM_FONT = "ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace"
+
+
+def _parse_ansi_runs(line: str) -> list[tuple[str, str | None, bool, bool]]:
+    """Split one ANSI-coloured terminal line into ``(text, fg_css, bold, dim)`` spans."""
+    runs: list[tuple[str, str | None, bool, bool]] = []
+    fg: str | None = None
+    bold = False
+    dim = False
+    pos = 0
+    for m in _ANSI_SGR.finditer(line):
+        if m.start() > pos:
+            runs.append((line[pos : m.start()], fg, bold, dim))
+        codes = [int(c) for c in m[1].split(";") if c] if m[1] else [0]
+        i = 0
+        while i < len(codes):
+            c = codes[i]
+            if c == 0:
+                fg, bold, dim = None, False, False
+            elif c == 1:
+                bold = True
+            elif c == 2:
+                dim = True
+            elif c == 22:
+                bold, dim = False, False
+            elif c == 39:
+                fg = None
+            elif c == 38 and i + 4 < len(codes) and codes[i + 1] == 2:
+                fg = f"rgb({codes[i + 2]},{codes[i + 3]},{codes[i + 4]})"
+                i += 4
+            i += 1
+        pos = m.end()
+    if pos < len(line):
+        runs.append((line[pos:], fg, bold, dim))
+    return runs
+
+
+def ansi_terminal_svg(title_cmd: str, ansi_text: str, *, theme: str) -> str:
+    """Render real 24-bit ANSI output into a crisp static light or dark terminal card SVG."""
+    dark = theme == "dark"
+    bg = "#0E1419" if dark else "#F7FAF9"
+    chrome = "#161E26" if dark else "#EBF1EE"
+    border = "#283542" if dark else "#CFDAD5"
+    fg_default = "#E6E9EE" if dark else "#1A1D21"
+    title_fg = "#93A3B3" if dark else "#526067"
+    dim_opacity = "0.58" if dark else "0.55"
+
+    lines = ansi_text.splitlines()
+    plain_lines = [_ANSI_SGR.sub("", ln) for ln in lines]
+    max_cols = max((len(ln) for ln in plain_lines), default=40)
+    max_cols = max(max_cols, len(title_cmd) + 8)
+
+    fs = 13.0
+    char_w = 7.85
+    line_h = 20.5
+    pad_x = 18.0
+    pad_top = 14.0
+    pad_bot = 16.0
+    chrome_h = 34.0
+
+    width = round(pad_x * 2 + max_cols * char_w)
+    height = round(chrome_h + pad_top + len(lines) * line_h + pad_bot)
+
+    parts: list[str] = [
+        (
+            f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="10" '
+            f'fill="{bg}" stroke="{border}" stroke-width="1"/>'
+        ),
+        (
+            f'<path d="M10.5 0.5 H{width - 10.5} Q{width - 0.5} 0.5 {width - 0.5} 10.5 '
+            f'V{chrome_h} H0.5 V10.5 Q0.5 0.5 10.5 0.5 Z" fill="{chrome}"/>'
+        ),
+        (
+            f'<line x1="0.5" y1="{chrome_h}" x2="{width - 0.5}" y2="{chrome_h}" '
+            f'stroke="{border}" stroke-width="1"/>'
+        ),
+        '<circle cx="18" cy="17" r="4.5" fill="#EF6B63" fill-opacity="0.88"/>',
+        '<circle cx="33" cy="17" r="4.5" fill="#E8B84E" fill-opacity="0.88"/>',
+        '<circle cx="48" cy="17" r="4.5" fill="#4EBA6F" fill-opacity="0.88"/>',
+        (
+            f'<text x="64" y="21" font-family="{_TERM_FONT}" font-size="11.5" fill="{title_fg}">'
+            f"{html.escape(title_cmd)}</text>"
+        ),
+    ]
+
+    for idx, line in enumerate(lines):
+        y = chrome_h + pad_top + (idx + 1) * line_h - 4.5
+        tspans: list[str] = []
+        for text, fg, bold, dim in _parse_ansi_runs(line):
+            attrs = []
+            if fg:
+                attrs.append(f'fill="{fg}"')
+            if bold:
+                attrs.append('font-weight="700"')
+            if dim:
+                attrs.append(f'fill-opacity="{dim_opacity}"')
+            attr_s = (" " + " ".join(attrs)) if attrs else ""
+            tspans.append(f"<tspan{attr_s}>{html.escape(text)}</tspan>")
+        parts.append(
+            f'<text x="{_num(pad_x)}" y="{_num(y)}" font-family="{_TERM_FONT}" '
+            f'font-size="{_num(fs)}" fill="{fg_default}" xml:space="preserve">'
+            f'{"".join(tspans)}</text>'
+        )
+
+    label = f"mintchip 24-bit terminal matrix table ({theme} theme)"
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(label, quote=True)}">'
+        f"<title>{html.escape(label)}</title>"
+        + "".join(parts)
+        + "</svg>\n"
+    )
+
+
+def matrix_terminal_image(*, theme: str) -> str:
+    """Real ``mintchip table --matrix --format ansi`` rendered as a static terminal card SVG."""
+    mc_theme = "mint_dark" if theme == "dark" else "mint"
+    rows = rows_json(MATRIX_TABLE_ROWS)
+    out, _ = mintchip(
+        ["table", "-", *MATRIX_TABLE_ARGS, "--theme", mc_theme, "--format", "ansi"],
+        rows,
+    )
+    cmd = f"$ mintchip table runs.json --matrix --theme {mc_theme} --format ansi"
+    return ansi_terminal_svg(cmd, out, theme=theme)
 
 
 def para(s: str) -> str:
@@ -999,13 +1228,14 @@ def pair_markdown(
     *,
     heading: str | None = None,
     picture: tuple[str, str] | None = None,
+    absolute: bool = True,
 ) -> str:
     """Before as text; after as the HTML render (an image), then as it prints in a terminal."""
     o = pair_outputs(slug)
     head = f"### {heading}\n\n" if heading else ""
     title = PAIRS[slug]["title"]
     img_md = (
-        picture_html(picture[0], picture[1], f"{title}, rendered as HTML")
+        picture_html(picture[0], picture[1], f"{title}, rendered as HTML", absolute=absolute)
         if picture is not None
         else f"![{title}, rendered as HTML]({image})"
     )
@@ -1030,7 +1260,7 @@ def sentence_prose(kind: str) -> str:
     return template.replace("{chip}", directive)
 
 
-def chip_card(kind: str) -> str:
+def chip_card(kind: str, *, theme: str = "auto") -> str:
     """The chip at 1× in a sentence, then beside its siblings in one table column."""
     sheet = Sheet()
     page, _ = mintchip(["render", "-", "--format", "html"], sentence_prose(kind) + "\n")
@@ -1043,7 +1273,7 @@ def chip_card(kind: str) -> str:
                           rows_json(entry["rows"]))  # fmt: skip
         sheet.table(table_markup(out))
     sheet.gap(2)
-    return sheet.svg(f"mintchip {kind} in a sentence and in a table")
+    return sheet.svg(f"mintchip {kind} in a sentence and in a table", theme=theme)
 
 
 def slug(title: str) -> str:
@@ -1112,12 +1342,61 @@ def readme_blocks() -> dict[str, str]:
         ),
         f"```text\n{transcript(table, rows)}\n```",
         para(
-            "Every command takes `--format text|md|ansi|html|svg|json`, `--ascii` and "
-            "`--compact`. stdout carries only the result. A distortion, such as a clipped outlier "
-            "or a cut axis, is marked in the chip and named in a warning on stderr; `--strict` "
-            "makes that exit 1."
+            "Every command takes `--format text|md|ansi|html|svg|json` (or `--json`), `--matrix`, "
+            "`--ascii` and `--compact`. stdout carries only the result. A distortion, such as a "
+            "clipped outlier or a cut axis, is marked in the chip and named in a warning on "
+            "stderr; `--strict` makes that exit 1."
         ),
     ])  # fmt: skip
+
+    git_out, _ = mintchip(["from", "git-diff", "-"], SWE_NUMSTAT)
+    hf_out, _ = mintchip(["from", "hyperfine", "-"], json.dumps(SWE_HYPERFINE))
+    with tempfile.TemporaryDirectory() as tmp:
+        base_p = Path(tmp) / "main.json"
+        head_p = Path(tmp) / "pr.json"
+        base_p.write_text(json.dumps(SWE_DIFF_MAIN), encoding="utf-8")
+        head_p.write_text(json.dumps(SWE_DIFF_PR), encoding="utf-8")
+        diff_status, diff_out, diff_err = run(
+            ["diff", str(base_p), str(head_p), "--fail-on-regression", "5"]
+        )
+        assert diff_status == 1, f"expected regression gate exit 1, got {diff_status}"
+    diff_block = "\n".join(
+        x
+        for x in (
+            "$ mintchip diff main.json pr.json --fail-on-regression 5",
+            diff_out.rstrip("\n"),
+            diff_err.rstrip("\n"),
+            "# exit 1",
+        )
+        if x
+    )
+    matrix_pic = picture_html(
+        "gallery/output/terminal/matrix_table_light.svg",
+        "gallery/output/terminal/matrix_table_dark.svg",
+        "Shared-scale 2x4 dot-matrix terminal table rendered with --matrix and mint/mint_dark themes",
+    )
+    blocks["pipes"] = "\n\n".join([
+        para(
+            "**24-bit terminal dot-matrix (`--matrix`).** High-resolution 2×4 dot-matrix sparklines, "
+            "confidence intervals, and uniform-height dot-density heatmaps in 24-bit ANSI with "
+            "`--theme mint` (light) and `--theme mint_dark` (dark):"
+        ),
+        matrix_pic,
+        para(
+            "**Pipe real SWE tools directly into `mintchip from`.** Auto-detect (`auto`) or name "
+            "any of 10 zero-dependency parsers, including natural aliases (`pytest-benchmark`, "
+            "`git`, `go`, `cargo`, `actions`, `trace`):"
+        ),
+        (
+            f"```text\n$ git diff --numstat | mintchip from git-diff\n{git_out}\n\n"
+            f"$ mintchip from hyperfine bench.json\n{hf_out}\n```"
+        ),
+        para(
+            "**Noise-gated CI benchmark diffs (`mintchip diff`).** Compares baseline and candidate "
+            "runs with shared-scale deltas, 95% CI overlap gating, and `--fail-on-regression`:"
+        ),
+        f"```text\n{diff_block}\n```",
+    ])
 
     lines = ["| You have | Chip | At 1× | As text |", "|---|---|---|---|"]
     for entry in mc.CATALOG:
@@ -1146,6 +1425,7 @@ def readme_blocks() -> dict[str, str]:
         "import mintchip as mc",
         f"loss = mc.spark({LOSS['retrieval']}, band=(0.38, 0.48))",
         "print(loss)",
+        "print(loss.text(matrix=True))",
         "lift = mc.ci(0.08, (0.05, 0.11), level=0.95)",
         ('print(mc.format_prose("Loss settled at {loss}; accuracy rose by {lift}.", '
          "loss=loss, lift=lift))"),
@@ -1156,10 +1436,13 @@ def readme_blocks() -> dict[str, str]:
     ])  # fmt: skip
     blocks["python"] = f"```python\n{session}\n```\n\n" + para(
         "A chip is a small record; drawing happens when you render it: `chip.text(ascii=, "
-        "compact=, color=)`, `chip.markdown()`, `chip.svg(theme=, standalone=)`, `chip.html()` "
-        "(inline, with a popover that needs no JavaScript) and `chip.save('x.svg')`. Prose and "
-        "tables render the same ways, and `mc.document(title, blocks)` makes a whole page "
-        "styled by `mc.css()`."
+        "compact=, color=, matrix=, theme=)`, `chip.markdown(matrix=)`, `chip.svg(theme=, "
+        "standalone=)`, `chip.html()` (inline, with a popover that needs no JavaScript) and "
+        "`chip.save('x.svg')`. Tables support the same `table.text(matrix=, color=, theme=)` "
+        "API, `mc.ingest()` and `mc.diff_benchmarks()` expose the SWE parsers and CI diffing "
+        "directly in Python, and `mc.document(title, blocks)` builds a standalone HTML page "
+        "styled by `mc.css()`. In **Jupyter, Colab, and Marimo**, returning any `Chip` or "
+        "`Table` renders automatically via `_repr_html_()`."
     )
     return blocks
 
@@ -1189,13 +1472,19 @@ def example_transcript(kind: str) -> str:
 
 def chip_section_md(kind: str) -> str:
     k = mc.REGISTRY[kind]
+    card_pic = picture_html(
+        f"output/cards/{kind}_light.svg",
+        f"output/cards/{kind}_dark.svg",
+        f"{kind} in a sentence and in a table",
+        absolute=False,
+    )
     lines = [
         f'<a id="{kind}"></a>',
         f"### `{kind}`: {k.question}",
         "",
         f"You have: {k.have[0].lower()}{k.have[1:]}.",
         "",
-        f"![{kind} in a sentence and in a table](output/cards/{kind}.svg)",
+        card_pic,
         "",
         f"```text\n{example_transcript(kind)}\n```",
     ]
@@ -1203,15 +1492,41 @@ def chip_section_md(kind: str) -> str:
     if edges:
         lines += ["", "Edge cases:", ""]
         for title, fname, shown, chip in edges:
-            img = f" ![{title}](output/edge/{fname})" if has_svg(kind) and chip.svg() else ""
+            stem = fname.removesuffix(".svg")
+            img = (
+                " "
+                + picture_html(
+                    f"output/edge/{stem}_light.svg",
+                    f"output/edge/{stem}_dark.svg",
+                    title,
+                    inline=True,
+                    absolute=False,
+                )
+                if has_svg(kind) and chip.svg()
+                else ""
+            )
             lines += [f"- **{title}.**{img}", "", textwrap.indent(f"```text\n{shown}\n```", "  ")]
     return "\n".join(lines)
 
 
 def gallery_blocks() -> dict[str, str]:
     blocks: dict[str, str] = {}
+    chip_links = " · ".join(f"[`{k}`](#{k})" for k in kinds())
+    blocks["toc"] = (
+        "**Jump to:** "
+        "[Before and after](#before-and-after) · "
+        "[Recipes for coding agents](#recipes-for-coding-agents) · "
+        "[The 18 chips](#the-chips)\n\n"
+        f"**Chips:** {chip_links}"
+    )
     blocks["pairs"] = "\n\n".join(
-        pair_markdown(s, f"output/pairs/{s}.svg", heading=PAIRS[s]["title"])
+        pair_markdown(
+            s,
+            f"output/pairs/{s}_light.svg",
+            heading=PAIRS[s]["title"],
+            picture=(f"output/pairs/{s}_light.svg", f"output/pairs/{s}_dark.svg"),
+            absolute=False,
+        )
         for s in ("tests", "benchmark")
     )
     blocks["recipes"] = "\n\n".join(
@@ -1222,19 +1537,77 @@ def gallery_blocks() -> dict[str, str]:
 
 
 _EXTRA_CSS = (
-    ".mc-doc>pre{grid-column:2/4;font:.8em/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"
-    "monospace;overflow-x:auto;white-space:pre;margin:0 0 1.2em;padding:.6em 0;"
+    ".mc-bar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--mc-paper) 92%,"
+    "transparent);backdrop-filter:blur(8px);border-bottom:1px solid color-mix(in srgb,"
+    "currentColor 16%,transparent);padding:.55rem 1.25rem;font:13px/1.4 system-ui,-apple-system,"
+    "'Segoe UI',Roboto,sans-serif}"
+    ".mc-bar-in{max-width:56rem;margin:0 auto;display:flex;flex-direction:column;gap:.45rem}"
+    ".mc-bar-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;"
+    "gap:.5rem}"
+    ".mc-nav-links,.mc-themes,.mc-chips-nav{display:flex;flex-wrap:wrap;align-items:center;"
+    "gap:.3rem}"
+    ".mc-bar a,.mc-theme-btn,.mc-copy{font:inherit;color:inherit;text-decoration:none;"
+    "background:transparent;border:1px solid color-mix(in srgb,currentColor 20%,transparent);"
+    "border-radius:4px;padding:.18rem .48rem;cursor:pointer;line-height:1.3}"
+    ".mc-bar a:hover,.mc-theme-btn:hover,.mc-copy:hover{border-color:var(--mc-accent);"
+    "color:var(--mc-accent)}"
+    ".mc-theme-btn[aria-pressed='true']{background:var(--mc-accent);border-color:var(--mc-accent);"
+    "color:#fff;font-weight:600}"
+    ".mc-chips-nav a{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;"
+    "font-size:12px;padding:.12rem .4rem}"
+    ".mc-doc{padding-top:clamp(1.5em,4vh,2.5em)}"
+    ".mc-doc>.mc-code{grid-column:2/4;position:relative;margin:0 0 1.2em}"
+    ".mc-doc>.mc-code>pre{font:.8em/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"
+    "monospace;overflow-x:auto;white-space:pre;margin:0;padding:.65em 3.8em .65em 0;"
     "border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);"
     "border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent)}"
-    ".mc-doc>h2{margin-top:2.2em}.mc-doc>h3{font-size:1em;margin:1.6em 0 .3em}"
+    ".mc-copy{position:absolute;top:.45rem;right:.1rem;font-size:11.5px;"
+    "background:var(--mc-paper);opacity:.78}"
+    ".mc-copy:hover,.mc-copy:focus-visible{opacity:1}"
+    ".mc-doc>h2{margin-top:2.2em;scroll-margin-top:6.5rem}"
+    ".mc-doc>h3{font-size:1em;margin:1.6em 0 .3em;scroll-margin-top:6.5rem}"
     ".mc-doc>.q{color:color-mix(in srgb,currentColor 66%,transparent);margin-bottom:.3em}"
     ".mc-doc .before{color:color-mix(in srgb,currentColor 80%,transparent)}"
     ".mc-doc code{font-size:.9em}"
 )
 
+_GALLERY_JS = (
+    "(function(){"
+    "var H=document.documentElement;"
+    "var btns=[].slice.call(document.querySelectorAll('[data-set-scheme]'));"
+    "function apply(v){"
+    "if(!v){H.removeAttribute('data-mc-scheme');}"
+    "else{H.setAttribute('data-mc-scheme',v);}"
+    "btns.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.setScheme===v));});"
+    "try{sessionStorage.setItem('mc-gallery-scheme',v);}catch(e){}"
+    "}"
+    "btns.forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.setScheme);});});"
+    "try{var saved=sessionStorage.getItem('mc-gallery-scheme');if(saved!==null)apply(saved);}catch(e){}"
+    "document.querySelectorAll('.mc-copy').forEach(function(btn){"
+    "btn.addEventListener('click',function(){"
+    "var pre=btn.nextElementSibling;if(!pre)return;"
+    "var lines=pre.textContent.split('\\n'),cmds=[],cont=false;"
+    "for(var i=0;i<lines.length;i++){"
+    "var ln=lines[i];"
+    "if(ln.indexOf('$ ')===0){cmds.push(ln.slice(2));cont=/\\\\\\s*$/.test(ln);}"
+    "else if(cont){cmds[cmds.length-1]+='\\n'+ln;cont=/\\\\\\s*$/.test(ln);}"
+    "}"
+    "var text=cmds.length?cmds.join('\\n'):pre.textContent;"
+    "if(navigator.clipboard&&navigator.clipboard.writeText){"
+    "navigator.clipboard.writeText(text).then(function(){"
+    "btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1400);"
+    "});}"
+    "});});"
+    "})();"
+)
+
 
 def _pre(s: str) -> str:
-    return f"<pre>{html.escape(s)}</pre>"
+    return (
+        '<div class="mc-code">'
+        '<button type="button" class="mc-copy" aria-label="Copy commands">Copy</button>'
+        f"<pre>{html.escape(s)}</pre></div>"
+    )
 
 
 def _render_html(prose: str) -> list[str]:
@@ -1242,15 +1615,47 @@ def _render_html(prose: str) -> list[str]:
     return [f"<p>{p}</p>" for p in paragraphs(page)]
 
 
+def _gallery_toolbar() -> str:
+    themes = [
+        ("", "Auto", True),
+        ("light", "Light", False),
+        ("dark", "Dark", False),
+        ("mint", "Mint", False),
+        ("mint_dark", "Mint Dark", False),
+    ]
+    theme_btns = "".join(
+        f'<button type="button" class="mc-theme-btn" data-set-scheme="{val}" '
+        f'aria-pressed="{str(active).lower()}">{label}</button>'
+        for val, label, active in themes
+    )
+    chip_links = "".join(f'<a href="#{k}">{k}</a>' for k in kinds())
+    return (
+        '<header class="mc-bar">'
+        '<div class="mc-bar-in">'
+        '<div class="mc-bar-row">'
+        '<nav class="mc-nav-links" aria-label="Sections">'
+        '<a href="#before-and-after">Before &amp; After</a>'
+        '<a href="#recipes">Recipes</a>'
+        '<a href="#the-chips">18 Chips</a>'
+        '<a href="baseline.html">1× Baseline</a>'
+        "</nav>"
+        f'<div class="mc-themes" role="group" aria-label="Theme">{theme_btns}</div>'
+        "</div>"
+        f'<nav class="mc-chips-nav" aria-label="Jump to chip">{chip_links}</nav>'
+        "</div>"
+        "</header>"
+    )
+
+
 def index_html() -> str:
-    """The gallery as one reading page: live chips (click for details), light and dark."""
+    """The gallery as one reading page: live chips (click for details), theme switcher, copy."""
     b: list[str] = [
         (
             "<p>Every chip and every output on this page comes from <code>mintchip</code> "
             "itself, generated by <code>gallery/build_gallery.py</code>. Click a chip for its "
-            "details.</p>"
+            "details, switch themes in the top bar, or copy any CLI example.</p>"
         ),
-        "<h2>Before and after</h2>",
+        '<h2 id="before-and-after">Before and after</h2>',
     ]
     for s, p in PAIRS.items():
         o = pair_outputs(s)
@@ -1263,10 +1668,10 @@ def index_html() -> str:
         b += _render_html(p["prose"])
         out, _ = mintchip(["table", "-", *p["args"], "--format", "html"], rows_json(p["rows"]))
         b += [table_markup(out), _pre(o["commands"])]  # fmt: skip
-    b.append("<h2>Recipes for coding agents</h2>")
+    b.append('<h2 id="recipes">Recipes for coding agents</h2>')
     for title, why, shown in recipe_blocks():
         b += [f"<h3>{html.escape(title)}</h3>", f"<p>{_md_inline(why)}</p>", _pre(shown)]
-    b.append("<h2>The chips</h2>")
+    b.append('<h2 id="the-chips">The chips</h2>')
     for kind in kinds():
         k = mc.REGISTRY[kind]
         b += [
@@ -1285,10 +1690,13 @@ def index_html() -> str:
     page = mc.document(
         "mintchip gallery",
         b,
-        subtitle="Word-sized graphics for numbers, at their real size, in light and dark.",
+        subtitle="Word-sized graphics for numbers, at their real size, in light, dark, and mint.",
         source="gallery/build_gallery.py",
     )
-    return stable_ids(page.replace("</style>", _EXTRA_CSS + "</style>", 1))
+    page = page.replace("</style>", _EXTRA_CSS + "</style>", 1)
+    page = page.replace("<body>\n", f"<body>\n{_gallery_toolbar()}\n", 1)
+    page = page.replace("</body>", f"<script>{_GALLERY_JS}</script>\n</body>", 1)
+    return stable_ids(page)
 
 
 def stable_ids(page: str) -> str:
@@ -1349,9 +1757,10 @@ def outputs() -> dict[Path, str]:
     """Every file under gallery/output, by path."""
     files: dict[Path, str] = {}
     for s in PAIRS:
-        files[OUT / "pairs" / f"{s}.svg"] = pair_image(s)
-    files[OUT / "pairs" / "experiment_light.svg"] = pair_image("experiment", theme="light")
-    files[OUT / "pairs" / "experiment_dark.svg"] = pair_image("experiment", theme="dark")
+        files[OUT / "pairs" / f"{s}_light.svg"] = pair_image(s, theme="light")
+        files[OUT / "pairs" / f"{s}_dark.svg"] = pair_image(s, theme="dark")
+    files[OUT / "terminal" / "matrix_table_light.svg"] = matrix_terminal_image(theme="light")
+    files[OUT / "terminal" / "matrix_table_dark.svg"] = matrix_terminal_image(theme="dark")
     for kind in kinds():
         c = mc.REGISTRY[kind].example_chip()
         if has_svg(kind):
@@ -1362,10 +1771,17 @@ def outputs() -> dict[Path, str]:
             files[OUT / "chips" / f"{kind}_dark.svg"] = (
                 c.svg(theme="dark", standalone=True) + "\n"
             )
-        files[OUT / "cards" / f"{kind}.svg"] = chip_card(kind)
+        files[OUT / "cards" / f"{kind}_light.svg"] = chip_card(kind, theme="light")
+        files[OUT / "cards" / f"{kind}_dark.svg"] = chip_card(kind, theme="dark")
         for _, fname, _, chip in edge_blocks(kind):
             if has_svg(kind) and chip.svg():
-                files[OUT / "edge" / fname] = chip.svg(standalone=True) + "\n"
+                stem = fname.removesuffix(".svg")
+                files[OUT / "edge" / f"{stem}_light.svg"] = (
+                    chip.svg(theme="light", standalone=True) + "\n"
+                )
+                files[OUT / "edge" / f"{stem}_dark.svg"] = (
+                    chip.svg(theme="dark", standalone=True) + "\n"
+                )
     files[OUT / "index.html"] = index_html()
     files[OUT / "baseline.html"] = baseline_html()
     return files

@@ -16,6 +16,7 @@ empty cell; ``mc-scale`` on the header row holding a position column's two ends,
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import html as _html
 import json
@@ -29,8 +30,9 @@ from pathlib import Path
 from typing import Any
 
 from . import fmt
-from .render.text_base import to_ascii
+from .render.text_base import ansi_theme, to_ascii
 from .spec import REGISTRY, Chip, ChipError, Kind, from_dict, sibling_domain
+from .themes import Theme, resolve_theme
 
 __all__ = ["Table", "table"]
 
@@ -155,16 +157,29 @@ class Table:
         ascii: bool = False,
         color: bool = False,
         width: int = WIDTH,
-        braille: bool = False,
+        theme: str | Theme = "auto",
+        matrix: bool = False,
     ) -> str:
         """Aligned monospace: a header, one rule, one line per row; at most ``width`` characters
-        wide where it can be (text columns are shortened first)."""
+        wide where it can be (text columns are shortened first). ``theme`` selects an ANSI colour
+        palette when ``color=True`` (e.g. ``"mint"`` or ``"mint_dark"``); ``matrix`` enables
+        2×4 inline dot-matrix glyphs (ignored when ``ascii=True``)."""
         if isinstance(width, bool) or not isinstance(width, int) or width < 1:
             raise ChipError(
                 f"mintchip.Table.text: width must be a whole number of 1 or more; got {width!r}.",
                 fix_hint="Pass width=80 or width=120.",
             )
-        return self._layout(ascii=ascii, color=color, width=width, braille=braille)[0]
+        resolved_th: Theme | None = None
+        if theme != "auto":
+            try:
+                resolved_th = resolve_theme(theme)
+            except (TypeError, ValueError) as e:
+                raise ChipError(
+                    f"mintchip.Table.text: {e}.", fix_hint="Use theme='auto'."
+                ) from None
+        ctx = ansi_theme(resolved_th) if (color and resolved_th is not None) else contextlib.nullcontext()
+        with ctx:
+            return self._layout(ascii=ascii, color=color, width=width, matrix=matrix)[0]
 
     def __str__(self) -> str:
         return self.text()
@@ -172,11 +187,11 @@ class Table:
     def __repr__(self) -> str:
         return f"<Table {len(self.rows)} rows × {len(self.columns)} columns>"
 
-    def _blocks(self, ascii: bool, color: bool, braille: bool = False) -> list[_Block]:
+    def _blocks(self, ascii: bool, color: bool, matrix: bool = False) -> list[_Block]:
         return [
             self._text_block(j, ascii)
             if c.kind == "text"
-            else self._chip_block(j, ascii, color, braille)
+            else self._chip_block(j, ascii, color, matrix)
             for j, c in enumerate(self.columns)
         ]
 
@@ -185,9 +200,9 @@ class Table:
         cells = [dash if r[j] is None else _tx(str(r[j]), ascii) for r in self.rows]
         return _Block(_tx(self.columns[j].header, ascii), [(c, c) for c in cells], text=True)
 
-    def _chip_block(self, j: int, ascii: bool, color: bool, braille: bool = False) -> _Block:
+    def _chip_block(self, j: int, ascii: bool, color: bool, matrix: bool = False) -> _Block:
         col = self.columns[j]
-        parts = [self._parts(j, r[j], ascii, color, braille) for r in self.rows]
+        parts = [self._parts(j, r[j], ascii, color, matrix) for r in self.rows]
         values = _align([None if p is None else p[0] for p in parts], ascii)
         glyphs = _align_glyphs(col.kind, [("", "") if p is None else p[1:] for p in parts])
         gw = max((len(g) for g, _ in glyphs), default=0)
@@ -206,17 +221,17 @@ class Table:
         return block
 
     def _parts(
-        self, j: int, cell: Cell, ascii: bool, color: bool, braille: bool = False
+        self, j: int, cell: Cell, ascii: bool, color: bool, matrix: bool = False
     ) -> tuple[str, str, str] | None:
         """(compact value, plain glyph, rendered glyph) for one chip cell."""
         if not isinstance(cell, Chip):
             return None
         d = self._domain_for(j, cell)
-        glyph = cell.text(value=False, ascii=ascii, domain=d, braille=braille)
+        glyph = cell.text(value=False, ascii=ascii, domain=d, matrix=matrix)
         dec = self.decimals[j] if cell.kind == self.columns[j].kind else None
         value = cell.value(compact=True, ascii=ascii, decimals=dec)
         rendered = (
-            cell.text(value=False, ascii=ascii, color=True, domain=d, braille=braille)
+            cell.text(value=False, ascii=ascii, color=True, domain=d, matrix=matrix)
             if color
             else glyph
         )
@@ -260,9 +275,9 @@ class Table:
         return "".join(line).rstrip()
 
     def _layout(
-        self, *, ascii: bool, color: bool, width: int = WIDTH, braille: bool = False
+        self, *, ascii: bool, color: bool, width: int = WIDTH, matrix: bool = False
     ) -> tuple[str, list[str]]:
-        blocks = self._blocks(ascii, color, braille)
+        blocks = self._blocks(ascii, color, matrix)
         notes: list[str] = []
         roles = [self._row_role(i) for i in range(len(self.rows))]
         gutter = 2 if any(hi or base for hi, base in roles) else 0
@@ -325,10 +340,10 @@ class Table:
         return "\n".join(line.rstrip() for line in lines), notes
 
     # --- markdown -----------------------------------------------------------------------------
-    def markdown(self, *, ascii: bool = False, braille: bool = False) -> str:
+    def markdown(self, *, ascii: bool = False, matrix: bool = False) -> str:
         """A GFM table: text cells as text, chip cells as their compact text in code spans,
         values padded so the glyphs line up in a monospace code font."""
-        blocks = self._blocks(ascii, False, braille)
+        blocks = self._blocks(ascii, False, matrix)
         dash = EMPTY_ASCII if ascii else EMPTY
         head, rule = [], []
         for j, (col, b) in enumerate(zip(self.columns, blocks, strict=True)):
@@ -482,9 +497,9 @@ class Table:
                         ) from None
                     scheme = {
                         "dark": "dark",
-                        "mint_dark": "dark",
+                        "mint_dark": "mint_dark",
                         "light": "light",
-                        "mint": "light",
+                        "mint": "mint",
                         "mono": "light",
                     }.get(name)
                     content = _html_mod._shell(

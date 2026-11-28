@@ -558,11 +558,14 @@ def render_diff(
     format: str = "text",
     ascii: bool = False,
     fragment: bool = False,
+    theme: str = "auto",
+    matrix: bool = False,
 ) -> str:
     """Render a :class:`DiffResult` in text, ANSI, Markdown, HTML, or JSON."""
-    from .cli import _normalize_format
+    from .cli import _html_scheme, _normalize_format, _normalize_theme
 
     fmt_name = _normalize_format(format, OUTPUT_FORMATS)
+    theme_name = _normalize_theme(theme)
     takeaway = result.takeaway.replace("→", "->") if ascii else result.takeaway
 
     if fmt_name == "json":
@@ -601,21 +604,26 @@ def render_diff(
         return json.dumps(payload, indent=2, ensure_ascii=ascii)
 
     if fmt_name == "md":
-        return f"{result.table.markdown(ascii=ascii)}\n\n{takeaway}"
+        return f"{result.table.markdown(ascii=ascii, matrix=matrix)}\n\n{takeaway}"
 
     if fmt_name == "html":
-        frag = f'{result.table.html()}\n<p class="mc-takeaway">{_html.escape(takeaway)}</p>'
+        tbl_html = result.table.html(theme=theme_name)
+        frag = f'{tbl_html}\n<p class="mc-takeaway">{_html.escape(takeaway)}</p>'
         if fragment:
             return frag
         from .render import html as _html_mod
 
         body = (
-            f'<div class="mc-wide">{result.table.html()}</div>\n'
+            f'<div class="mc-wide">{tbl_html}</div>\n'
             f'<p class="mc-takeaway">{_html.escape(takeaway)}</p>'
         )
-        return _html_mod._shell(result.table.title or "mintchip diff", body, None)
+        return _html_mod._shell(
+            result.table.title or "mintchip diff", body, _html_scheme(theme_name)
+        )
 
-    body = result.table.text(ascii=ascii, color=fmt_name == "ansi")
+    body = result.table.text(
+        ascii=ascii, color=fmt_name == "ansi", theme=theme_name, matrix=matrix
+    )
     return f"{body}\n\n{takeaway}"
 
 
@@ -639,6 +647,12 @@ def add_diff_parser(sub: Any, formatter_class: Any) -> argparse.ArgumentParser:
         default="text",
         help="Output format: text (default), ansi, md (or markdown), html or json.",
     )
+    p.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Shorthand for --format json.",
+    )
     p.add_argument("--ascii", action="store_true", help="Pure ASCII output.")
     p.add_argument("--strict", action="store_true", help="Exit 1 on any warning.")
     p.add_argument(
@@ -657,7 +671,7 @@ def add_diff_parser(sub: Any, formatter_class: Any) -> argparse.ArgumentParser:
     p.add_argument(
         "--no-ci-gate",
         action="store_true",
-        help="Treat point-estimate regressions as failures even when 95% CI crosses 0.",
+        help="Treat point-estimate regressions as failures even when 95%% CI crosses 0.",
     )
     direction = p.add_mutually_exclusive_group()
     direction.add_argument(
@@ -704,7 +718,15 @@ def cmd_diff(args: argparse.Namespace) -> int:
             title=args.title,
             ci_gate=not args.no_ci_gate,
         )
-        out = render_diff(res, format=args.format, ascii=args.ascii, fragment=args.fragment)
+        raw_fmt = "json" if getattr(args, "as_json", False) else args.format
+        out = render_diff(
+            res,
+            format=raw_fmt,
+            ascii=args.ascii,
+            fragment=args.fragment,
+            theme=getattr(args, "theme", "auto"),
+            matrix=bool(getattr(args, "matrix", False) and not args.ascii),
+        )
         _write_output(out, args.out)
     except ChipError as e:
         return _error(e, "mintchip diff base.json head.json")

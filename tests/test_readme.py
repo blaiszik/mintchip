@@ -99,9 +99,21 @@ def test_catalog_covers_every_chip() -> None:
     text = README.read_text(encoding="utf-8")
     for entry in mc.CATALOG:
         assert f"| {entry['have']} | [`{entry['name']}`]" in text, entry["name"]
+    bar_text = mc.REGISTRY["bar"].example_chip().text(compact=True)
+    bullet_text = mc.REGISTRY["bullet"].example_chip().text(compact=True)
+    assert bar_text != bullet_text, "bar and bullet catalog rows must be distinct"
 
 
 def test_no_v01_leftovers() -> None:
     text = README.read_text(encoding="utf-8").lower()
-    for gone in ("pill", "palette", "17 chips", "evidence", "scatter", "dual_spark"):
+    for gone in (
+        "pill",
+        "palette",
+        "17 chips",
+        "evidence",
+        "scatter",
+        "dual_spark",
+        "--braille",
+        "braille=",
+    ):
         assert gone not in text, gone

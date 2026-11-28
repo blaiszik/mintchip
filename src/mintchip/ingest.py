@@ -35,6 +35,7 @@ import mintchip as mc
 from .spec import Chip, ChipError
 
 __all__ = [
+    "FORMAT_ALIASES",
     "INGEST_FORMATS",
     "BenchEntry",
     "add_from_parser",
@@ -66,6 +67,15 @@ INGEST_FORMATS: tuple[str, ...] = (
     "esbuild",
     "chrome-trace",
 )
+
+FORMAT_ALIASES: dict[str, str] = {
+    "pytest-benchmark": "pytest-bench",
+    "git": "git-diff",
+    "go": "go-bench",
+    "cargo": "cargo-bench",
+    "actions": "github-actions",
+    "trace": "chrome-trace",
+}
 
 OUTPUT_FORMATS: tuple[str, ...] = ("text", "ansi", "md", "html", "json")
 
@@ -1198,10 +1208,13 @@ def _build_chrome_trace(spans: Sequence[TraceSpan], title: str | None) -> Chip |
 
 def ingest(text: str, *, fmt: str = "auto", title: str | None = None) -> Chip | mc.Table:
     """Parse tool output in ``fmt`` (or ``auto``) and return a :class:`Chip` or :class:`Table`."""
-    chosen = fmt.strip().lower()
+    raw_fmt = fmt.strip().lower().replace("_", "-")
+    chosen = FORMAT_ALIASES.get(raw_fmt, raw_fmt)
     if chosen not in INGEST_FORMATS:
-        close = difflib.get_close_matches(chosen, INGEST_FORMATS, n=1, cutoff=0.5)
-        hint = f"Did you mean {close[0]!r}? " if close else ""
+        candidates = (*INGEST_FORMATS, *FORMAT_ALIASES)
+        close = difflib.get_close_matches(chosen, candidates, n=1, cutoff=0.5)
+        suggested = FORMAT_ALIASES.get(close[0], close[0]) if close else None
+        hint = f"Did you mean {suggested!r}? " if suggested else ""
         raise ChipError(
             f"mintchip from: unknown format {fmt!r}.",
             fix_hint=f"{hint}Formats: {', '.join(INGEST_FORMATS)}.",
@@ -1239,44 +1252,53 @@ def render_result(
     format: str = "text",
     ascii: bool = False,
     fragment: bool = False,
+    theme: str = "auto",
+    matrix: bool = False,
 ) -> str:
     """Render either a :class:`Chip` or :class:`Table` in ``format``."""
-    from .cli import _normalize_format, chip_output
+    from .cli import _html_scheme, _normalize_format, _normalize_theme, chip_output
 
     fmt_name = _normalize_format(format, OUTPUT_FORMATS)
+    theme_name = _normalize_theme(theme)
     if isinstance(obj, Chip):
         if fmt_name == "html" and not fragment:
             from .render import html as _html_mod
 
-            return _html_mod.page(obj.html(label=True, compact=False), title=obj.alt)
-        return chip_output(obj, format=fmt_name, ascii=ascii)
+            return _html_mod._shell(
+                obj.alt,
+                f"<p>{obj.html(theme=theme_name, label=True, compact=False)}</p>",
+                _html_scheme(theme_name),
+            )
+        return chip_output(obj, format=fmt_name, ascii=ascii, theme=theme_name, matrix=matrix)
     if fmt_name == "json":
         return json.dumps(obj.to_dict(), indent=2, ensure_ascii=ascii)
     if fmt_name == "md":
-        return obj.markdown(ascii=ascii)
+        return obj.markdown(ascii=ascii, matrix=matrix)
     if fmt_name == "html":
         if fragment:
-            return obj.html()
+            return obj.html(theme=theme_name)
         from .render import html as _html_mod
 
         return _html_mod._shell(
             obj.title or "mintchip",
-            f'<div class="mc-wide">{obj.html()}</div>',
-            None,
+            f'<div class="mc-wide">{obj.html(theme=theme_name)}</div>',
+            _html_scheme(theme_name),
         )
-    return obj.text(ascii=ascii, color=fmt_name == "ansi")
+    return obj.text(ascii=ascii, color=fmt_name == "ansi", theme=theme_name, matrix=matrix)
 
 
 def add_from_parser(sub: Any, formatter_class: Any) -> argparse.ArgumentParser:
     """Register the ``mintchip from`` subcommand."""
     fmt_list = ", ".join(INGEST_FORMATS)
+    alias_list = ", ".join(f"{k}->{v}" for k, v in FORMAT_ALIASES.items())
     p = sub.add_parser(
         "from",
         help="Ingest SWE tool output (git-diff, hyperfine, bench, junit, actions, k6, esbuild, trace).",
         description=(
             "Convert standard developer tool output directly into a chip or shared-scale table\n"
             "with zero external dependencies. Pass 'auto' to auto-detect the tool format.\n"
-            f"Formats: {fmt_list}."
+            f"Formats: {fmt_list}.\n"
+            f"Aliases: {alias_list}."
         ),
         epilog=(
             "examples:\n"
@@ -1303,6 +1325,12 @@ def add_from_parser(sub: Any, formatter_class: Any) -> argparse.ArgumentParser:
         default="text",
         help="Output format: text (default), ansi, md (or markdown), html or json.",
     )
+    p.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Shorthand for --format json.",
+    )
     p.add_argument("--ascii", action="store_true", help="Pure ASCII output.")
     p.add_argument("--strict", action="store_true", help="Exit 1 on any warning.")
     p.add_argument(
@@ -1323,7 +1351,15 @@ def cmd_from(args: argparse.Namespace) -> int:
     try:
         raw = _read(args.file)
         obj = ingest(raw, fmt=args.source_format, title=args.title)
-        out = render_result(obj, format=args.format, ascii=args.ascii, fragment=args.fragment)
+        raw_fmt = "json" if getattr(args, "as_json", False) else args.format
+        out = render_result(
+            obj,
+            format=raw_fmt,
+            ascii=args.ascii,
+            fragment=args.fragment,
+            theme=getattr(args, "theme", "auto"),
+            matrix=bool(getattr(args, "matrix", False) and not args.ascii),
+        )
         _write_output(out, args.out)
     except ChipError as e:
         return _error(e, "mintchip from auto bench.json")

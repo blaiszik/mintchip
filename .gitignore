@@ -16,3 +16,4 @@ build/
 .cursor/
 node_modules/
 prototypes/
+promo/demo-video/.cache/

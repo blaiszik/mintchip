@@ -20,7 +20,7 @@ from ..render.text_base import (
     TextOptions,
     TextOut,
     braille_cell,
-    braille_level_mask,
+    braille_density_mask,
 )
 from ..scales import downsample_minmax, padded
 from ..spec import (
@@ -174,9 +174,9 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
 
     d_lo, d_hi = o.domain
     glyph: list[Segment] = []
-    if o.braille and not o.ascii:
-        braille_slots = CELLS * 2
-        sampled = downsample_minmax(s["values"], braille_slots)
+    if o.matrix and not o.ascii:
+        matrix_slots = CELLS * 2
+        sampled = downsample_minmax(s["values"], matrix_slots)
         for i in range(0, len(sampled), 2):
             v0 = sampled[i]
             v1 = sampled[i + 1] if i + 1 < len(sampled) else None
@@ -190,15 +190,15 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
                         continue
                     t = 0.5 if d_hi <= d_lo else min(1.0, max(0.0, (v - d_lo) / (d_hi - d_lo)))
                     ts.append(t)
-                    h = min(4, max(1, round(t * 3) + 1))
-                    mask |= braille_level_mask(col, h)
+                    density = min(4, max(1, round(t * 3) + 1))
+                    mask |= braille_density_mask(col, density)
                 ch = braille_cell(mask)
                 role = f"ramp24:{max(ts):.3f}"
             if glyph and glyph[-1][1] == role:
                 glyph[-1] = (glyph[-1][0] + ch, role)
             else:
                 glyph.append((ch, role))
-        if len(s["values"]) > braille_slots:
+        if len(s["values"]) > matrix_slots:
             glyph.append((f" n={len(s['values'])}", None))
         return TextOut(value, glyph, dec)
 

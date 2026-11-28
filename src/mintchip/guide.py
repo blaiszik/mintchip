@@ -87,8 +87,8 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
   words they support.
 - A number with no shape is just a number: write 0.82. One chip per sentence is normal;
   two is the ceiling. Three or more comparable values make a table (`mintchip table`).
-- Do NOT use for routine code edits, bug fixes, refactoring, stack traces, or 1–3 bare scalars.
-- Use `mintchip` for inline chips & terminal/Markdown/PR tables; reach for `mintfig` for
+- Skip routine code edits, bug fixes, stack traces, and 1–3 bare scalars.
+- Use `mintchip` for inline chips & terminal/PR tables; reach for `mintfig` for
   multi-panel plots, 2D relationships, publication plates, or Matplotlib auditing.
 
 ## Pick a chip by what you have
@@ -138,10 +138,10 @@ if omitted); `ci` cells take `[est, lo, hi]`; columns share scales. `--set KEY.O
 - `mintchip diff base.json head.json --fail-on-regression 5` compares runs with 95% CI noise gating.
 
 ## Output & errors
-`--format md` (Markdown/PRs), `text` (default), `ansi`, `html`, `svg`, `json`; flags `--braille`,
-`--theme mint|mint_dark`, `--ascii`, `--compact`, `-o FILE`. Errors→stderr (`fix:`, exit 2);
-warnings exit 1 with `--strict`. No PATH? `uvx mintchip` / `python -m mintchip`.
-More: `doctor`, `skill`, `schema`, `catalog`.
+`--format md` (Markdown/PRs), `text` (default), `ansi`, `html`, `svg`, `json` (`--json`); flags
+`--matrix`, `--theme mint|mint_dark`, `--ascii`, `--compact`, `-o FILE`. Errors→stderr (`fix:`,
+exit 2); warnings exit 1 with `--strict`. No PATH? `uvx mintchip` / `python -m mintchip`.
+More: `mcp`, `doctor`, `skill`, `schema`, `catalog`.
 """
 
 
@@ -149,12 +149,12 @@ def agents_snippet() -> str:
     """A short block for a user's own AGENTS.md or CLAUDE.md."""
     return """\
 ## Reporting numbers with mintchip
-When you report numbers (results, benchmarks, test runs, timings, comparisons), give the ones
-with a shape a word-sized chip. Run `mintchip guide` once for the syntax. Then write the
-message with `{{kind …}}` directives, e.g. `{{spark 1.84 0.96 0.42}}` or
-`{{ci 0.08 0.05:0.11 level=0.95}}`, and pipe it through `mintchip render` (`--format md` for
-Markdown); put three or more comparable rows in `mintchip table`. Keep one chip per sentence,
-two at most, and leave numbers with no shape as plain numbers.
+When reporting benchmarks, test runs, timings, diffs, or trends, give numbers with shape a
+word-sized chip. Skip routine code edits, bug fixes, stack traces, and 1–3 bare scalars with no
+shape. Run `mintchip guide` once for syntax; pipe `{{kind …}}` prose through `mintchip render`
+(`--format md` for Markdown), put 3+ comparable rows in `mintchip table`, ingest SWE tool output
+via `mintchip from auto`, and gate benchmark regressions with `mintchip diff`. Keep 1–2 chips per
+sentence; use `mintfig` for multi-panel plots or journal plates.
 """
 
 

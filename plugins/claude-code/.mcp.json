@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mintchip": {
+      "command": "uvx",
+      "args": ["mintchip", "mcp"]
+    }
+  }
+}

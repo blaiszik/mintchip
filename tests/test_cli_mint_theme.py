@@ -107,7 +107,7 @@ class TestCliThemeAcrossSubcommands:
         assert (code, err) == (0, "")
         assert th.good.lower() in html_out.lower()
         assert th.accent.lower() in html_out.lower()
-        expected_scheme = "dark" if theme_name == "mint_dark" else "light"
+        expected_scheme = theme_name
         assert f'data-mc-scheme="{expected_scheme}"' in html_out
 
     @pytest.mark.parametrize("theme_name", ["mint", "mint_dark"])
@@ -135,7 +135,7 @@ class TestCliThemeAcrossSubcommands:
         assert (code, err) == (0, "")
         assert th.good.lower() in html_out.lower()
         assert th.bad.lower() in html_out.lower()
-        expected_scheme = "dark" if theme_name == "mint_dark" else "light"
+        expected_scheme = theme_name
         assert f'data-mc-scheme="{expected_scheme}"' in html_out
 
         code, frag_out, err = run(
@@ -165,7 +165,7 @@ class TestCliThemeAcrossSubcommands:
         assert (code, err) == (0, "")
         assert th.good.lower() in html_out.lower()
         assert th.bad.lower() in html_out.lower()
-        expected_scheme = "dark" if theme_name == "mint_dark" else "light"
+        expected_scheme = theme_name
         assert f'data-mc-scheme="{expected_scheme}"' in html_out
 
         # Regression threshold exit code still works with themed HTML
@@ -187,7 +187,7 @@ class TestCliThemeAcrossSubcommands:
         )
         assert (code, err) == (0, "")
         assert th.ink.lower() in html_out.lower()
-        expected_scheme = "dark" if theme_name == "mint_dark" else "light"
+        expected_scheme = theme_name
         assert f'data-mc-scheme="{expected_scheme}"' in html_out
 
         # Hyperfine JSON produces a Table

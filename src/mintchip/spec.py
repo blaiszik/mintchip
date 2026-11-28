@@ -29,8 +29,8 @@ from typing import Any
 
 from .render import html as _html
 from .render.svg_base import SIZES, Canvas, svg_root
-from .render.text_base import TextOptions, TextOut, ansi, is_braille_mode, plain, to_ascii
-from .themes import resolve_theme
+from .render.text_base import TextOptions, TextOut, ansi, is_matrix_mode, plain, to_ascii
+from .themes import Theme, resolve_theme
 
 __all__ = [
     "CATALOG_ORDER",
@@ -166,7 +166,7 @@ class Chip:
         compact: bool,
         domain: Any,
         decimals: int | None = None,
-        braille: bool = False,
+        matrix: bool = False,
     ) -> TextOut:
         render = self._kind.text
         if render is None:
@@ -181,7 +181,7 @@ class Chip:
             compact=compact,
             domain=self._domain(domain),
             decimals=decimals,
-            braille=bool((braille or is_braille_mode()) and not ascii),
+            matrix=bool((matrix or is_matrix_mode()) and not ascii),
         )
         return render(self, o)
 
@@ -194,14 +194,28 @@ class Chip:
         color: bool = False,
         domain: Any = None,
         decimals: int | None = None,
-        braille: bool = False,
+        theme: str | Theme = "auto",
+        matrix: bool = False,
     ) -> str:
         """``"{value} {glyph}"``. ``ascii`` is pure ASCII, ``compact`` shortens the value,
         ``color`` adds ANSI colour by ink role, ``domain`` imposes a shared scale, ``decimals``
-        sets the decimal places of the primary value (kinds whose value is a decimal number), and
-        ``braille`` requests high-res 2×4 inline Braille glyphs (ignored when ``ascii=True``)."""
-        out = self._text_out(ascii, compact, domain, decimals, braille)
-        glyph = ansi(out.glyph, ascii=ascii) if color else plain(out.glyph, ascii=ascii)
+        sets the decimal places of the primary value (kinds whose value is a decimal number),
+        ``theme`` selects an ANSI palette when ``color=True`` (e.g. ``"mint"`` or ``"mint_dark"``),
+        and ``matrix`` requests high-res 2×4 inline dot-matrix glyphs (ignored when ``ascii=True``)."""
+        resolved_th: Theme | None = None
+        if theme != "auto":
+            try:
+                resolved_th = resolve_theme(theme)
+            except (TypeError, ValueError) as e:
+                raise ChipError(
+                    f"mintchip.{self.kind}: {e}.", fix_hint="Use theme='auto'."
+                ) from None
+        out = self._text_out(ascii, compact, domain, decimals, matrix)
+        glyph = (
+            ansi(out.glyph, ascii=ascii, theme=resolved_th)
+            if color
+            else plain(out.glyph, ascii=ascii)
+        )
         if not value:
             return glyph
         val = to_ascii(out.value) if ascii else out.value
@@ -295,9 +309,9 @@ class Chip:
             warnings=self.warnings_for(domain),
         )
 
-    def markdown(self, *, compact: bool = False, ascii: bool = False, braille: bool = False) -> str:
+    def markdown(self, *, compact: bool = False, ascii: bool = False, matrix: bool = False) -> str:
         """The text form in a code span."""
-        t = self.text(ascii=ascii, compact=compact, braille=braille)
+        t = self.text(ascii=ascii, compact=compact, matrix=matrix)
         return f"`` {t} ``" if "`" in t else f"`{t}`"
 
     def to_dict(self) -> dict[str, Any]:

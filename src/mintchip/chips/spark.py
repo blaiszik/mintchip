@@ -237,11 +237,11 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
             )
         return "".join(out)
 
-    if o.braille and not o.ascii:
-        braille_points = CELLS * 2
+    if o.matrix and not o.ascii:
+        matrix_points = CELLS * 2
 
-        def braille_cells(series: list[float | None]) -> str:
-            sampled = downsample_minmax(series, braille_points)
+        def matrix_cells(series: list[float | None]) -> str:
+            sampled = downsample_minmax(series, matrix_points)
             out: list[str] = []
             for i in range(0, len(sampled), 2):
                 v0 = sampled[i]
@@ -264,14 +264,14 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
                 out.append(braille_cell(mask))
             return "".join(out)
 
-        run = braille_cells(s["values"])
+        run = matrix_cells(s["values"])
         glyph: list[Segment] = (
             [(run[:-1], None), (run[-1], _end_role(chip))]
             if len(run) > 1
             else [(run, _end_role(chip))]
         )
         if s["vs"] is not None:
-            glyph.append((" " + braille_cells(s["vs"]), "context"))
+            glyph.append((" " + matrix_cells(s["vs"]), "context"))
         hint_mask = 0
         band = s["band"]
         if band is not None:
@@ -293,7 +293,7 @@ def _text(chip: Chip, o: TextOptions) -> TextOut:
         zoom = _zoom((lo, hi))
         if zoom:
             glyph.append((f" ±{zoom}", None))
-        if len(s["values"]) > braille_points:
+        if len(s["values"]) > matrix_points:
             glyph.append((f" n={len(s['values'])}", None))
         return TextOut(value, glyph, dec)
 

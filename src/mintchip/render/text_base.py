@@ -45,14 +45,15 @@ __all__ = [
     "ansi",
     "ansi_theme",
     "braille_cell",
+    "braille_density_mask",
     "braille_level_mask",
-    "braille_mode",
     "braille_row",
     "cell_counts",
     "hbar",
-    "is_braille_mode",
+    "is_matrix_mode",
     "largest_remainder",
     "level",
+    "matrix_mode",
     "plain",
     "to_ascii",
 ]
@@ -82,9 +83,9 @@ ASCII: dict[str, str] = {
 
 _SGR = {"accent": "34", "good": "32", "bad": "31", "warn": "33", "context": "2"}
 _ANSI_THEME: ContextVar[Theme | None] = ContextVar("_mintchip_ansi_theme", default=None)
-_BRAILLE_MODE: ContextVar[bool] = ContextVar("_mintchip_braille_mode", default=False)
+_MATRIX_MODE: ContextVar[bool] = ContextVar("_mintchip_matrix_mode", default=False)
 
-# --- optional 2×4 inline Braille grid (U+2800..U+28FF) --------------------------------------
+# --- optional 2×4 dot-matrix grid (Unicode Braille Patterns U+2800..U+28FF) ------------------
 BRAILLE_BASE = 0x2800
 BRAILLE_LEFT = (0x01, 0x02, 0x04, 0x40)  # rows 0 (top) .. 3 (bottom), dots 1,2,3,7
 BRAILLE_RIGHT = (0x08, 0x10, 0x20, 0x80)  # rows 0 (top) .. 3 (bottom), dots 4,5,6,8
@@ -99,14 +100,14 @@ class TextOptions:
     """What a text renderer is asked for. ``domain`` is already resolved (render argument,
     then ``args["domain"]``, then ``chip.domain``). ``decimals``, when given, is the decimal
     places for the primary value (a table column passes one count to all its cells); kinds
-    whose value is not a decimal number ignore it. ``braille`` requests high-res 2×4 inline
-    Braille glyphs when supported and ``ascii`` is False."""
+    whose value is not a decimal number ignore it. ``matrix`` requests high-res 2×4 inline
+    dot-matrix glyphs when supported and ``ascii`` is False."""
 
     ascii: bool = False
     compact: bool = False
     domain: tuple[float, float] | None = None
     decimals: int | None = None
-    braille: bool = False
+    matrix: bool = False
 
 
 def braille_cell(mask: int) -> str:
@@ -129,19 +130,38 @@ def braille_level_mask(col: int, height: int) -> int:
     return mask
 
 
-def is_braille_mode() -> bool:
-    """Return True when a :func:`braille_mode` context is active."""
-    return _BRAILLE_MODE.get()
+# Uniform full-height 1x4 dot-density patterns per sub-column (0..4 dots) for heatmaps:
+# density 1 = centered diagonal stipple (rows 1 / 2), density 2 = 50% checkerboard (0,2 / 1,3),
+# density 3 = 75% top+bottom anchored stipple (0,1,3 / 0,2,3), density 4 = 100% solid (0,1,2,3).
+_DENSITY_ROWS: tuple[tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]] = (
+    ((), (1,), (0, 2), (0, 1, 3), (0, 1, 2, 3)),  # col 0 (left)
+    ((), (2,), (1, 3), (0, 2, 3), (0, 1, 2, 3)),  # col 1 (right)
+)
+
+
+def braille_density_mask(col: int, density: int) -> int:
+    """Return a uniform-height Braille dot-density bitmask for ``density`` (0..4) in ``col``."""
+    bits = BRAILLE_COL[col]
+    level_idx = min(4, max(0, density))
+    mask = 0
+    for r in _DENSITY_ROWS[col][level_idx]:
+        mask |= bits[r]
+    return mask
+
+
+def is_matrix_mode() -> bool:
+    """Return True when a :func:`matrix_mode` context is active."""
+    return _MATRIX_MODE.get()
 
 
 @contextmanager
-def braille_mode(enabled: bool = True) -> Iterator[None]:
-    """Temporarily enable or disable 2×4 inline Braille rendering for text renders."""
-    token = _BRAILLE_MODE.set(bool(enabled))
+def matrix_mode(enabled: bool = True) -> Iterator[None]:
+    """Temporarily enable or disable 2×4 inline dot-matrix rendering for text renders."""
+    token = _MATRIX_MODE.set(bool(enabled))
     try:
         yield
     finally:
-        _BRAILLE_MODE.reset(token)
+        _MATRIX_MODE.reset(token)
 
 
 @dataclass(frozen=True)

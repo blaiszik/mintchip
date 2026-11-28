@@ -24,9 +24,12 @@ def test_guide_is_short_and_covers_every_kind() -> None:
         "mintchip from auto",
         "mintchip diff base.json head.json --fail-on-regression 5",
         "--format md",
+        "--matrix",
+        "mcp",
         "uvx mintchip",
     ):
         assert command in text
+    assert "--braille" not in text
     assert run(["guide"]) == (0, text, "")
 
 
@@ -44,7 +47,16 @@ def test_guide_examples_show_real_output() -> None:
 def test_agents_snippet() -> None:
     code, out, _ = run(["guide", "--agents"])
     assert code == 0 and out == guide.agents_snippet()
-    assert len(out) < 900 and "mintchip render" in out and "mintchip table" in out
+    assert len(out) < 900
+    for token in (
+        "mintchip render",
+        "mintchip table",
+        "mintchip from auto",
+        "mintchip diff",
+        "Skip routine code edits",
+        "1–3 bare scalars",
+    ):
+        assert token in out
 
 
 def test_committed_files_match_the_generator(tmp_path) -> None:

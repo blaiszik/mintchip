@@ -13,8 +13,8 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
   words they support.
 - A number with no shape is just a number: write 0.82. One chip per sentence is normal;
   two is the ceiling. Three or more comparable values make a table (`mintchip table`).
-- Do NOT use for routine code edits, bug fixes, refactoring, stack traces, or 1–3 bare scalars.
-- Use `mintchip` for inline chips & terminal/Markdown/PR tables; reach for `mintfig` for
+- Skip routine code edits, bug fixes, stack traces, and 1–3 bare scalars.
+- Use `mintchip` for inline chips & terminal/PR tables; reach for `mintfig` for
   multi-panel plots, 2D relationships, publication plates, or Matplotlib auditing.
 
 ## Pick a chip by what you have
@@ -34,7 +34,7 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
 | A position in a ranked field | `{{rank 2 18}}` | `#2/18 [········●·]` |
 | Signed contributions from a start to a total | `{{waterfall retrieval=0.13 reranker=0.08 "latency cap"=-0.02 start=0.63}}` | `0.63 +0.13 +0.08 −0.02 = 0.82` |
 | Counts through ordered stages | `{{funnel visited=1200 "signed up"=520 activated=350 retained=290}}` | `1,200 → 520 → 350 → 290 (24%)` |
-| A value against target & bands | `{{bullet 0.82 0.9}}` | `82% (target 90%) ██████▌│` |
+| A value against target & bands | `{{bullet 240 280 ranges=150,225,300 unit=req/s}}` | `240 req/s (target 280 req/s) ██████▍│` |
 | Intensity across slots | `{{heat 12 24 68 95 78 30 15 unit=ms}}` | `12 to 95 ms ░░▓█▓▒░` |
 | Sample shape (histogram) | `{{hist 18 19 20 20 21 22 26 31 unit=ms}}` | `med 20.5 ms (n=8, 18 to 31) ▆█▃·▃··▃` |
 | Pass, fail & skip counts | `{{status 142 4 2}}` | `142/148 pass (4 fail, 2 skip) ███████▓░` |
@@ -93,7 +93,7 @@ if omitted); `ci` cells take `[est, lo, hi]`; columns share scales. `--set KEY.O
 - `mintchip diff base.json head.json --fail-on-regression 5` compares runs with 95% CI noise gating.
 
 ## Output & errors
-`--format md` (Markdown/PRs), `text` (default), `ansi`, `html`, `svg`, `json`; flags `--braille`,
-`--theme mint|mint_dark`, `--ascii`, `--compact`, `-o FILE`. Errors→stderr (`fix:`, exit 2);
-warnings exit 1 with `--strict`. No PATH? `uvx mintchip` / `python -m mintchip`.
-More: `doctor`, `skill`, `schema`, `catalog`.
+`--format md` (Markdown/PRs), `text` (default), `ansi`, `html`, `svg`, `json` (`--json`); flags
+`--matrix`, `--theme mint|mint_dark`, `--ascii`, `--compact`, `-o FILE`. Errors→stderr (`fix:`,
+exit 2); warnings exit 1 with `--strict`. No PATH? `uvx mintchip` / `python -m mintchip`.
+More: `mcp`, `doctor`, `skill`, `schema`, `catalog`.

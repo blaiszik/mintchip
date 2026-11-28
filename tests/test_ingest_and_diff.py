@@ -500,3 +500,57 @@ def test_ingest_github_actions_k6_esbuild_chrome_trace(tmp_path: Path) -> None:
     assert txt.startswith("<!doctype html>") and '<meta charset="utf-8">' in txt
     code, frag, err = run(["from", "chrome-trace", "--format", "html", "--fragment"], ct_obj)
     assert (code, err) == (0, "") and "<!doctype" not in frag.lower() and "mc-timeline" in frag
+
+
+def test_ingest_format_aliases_and_json_shorthand(tmp_path: Path) -> None:
+    # Natural format aliases: pytest-benchmark, git, go, cargo, actions, trace
+    pb = json.dumps(PYTEST_BENCH_BASE)
+    code, out, err = run(["from", "pytest-benchmark"], pb)
+    assert (code, err) == (0, "") and "test_encode" in out
+
+    code, out_j, err_j = run(["from", "pytest-benchmark", "--json"], pb)
+    assert (code, err_j) == (0, "") and "rows" in json.loads(out_j)
+
+    code, out_git, _ = run(["from", "git"], GIT_NUMSTAT)
+    assert code == 0 and "54·31·12" in out_git
+
+    code, out_go, err_go = run(["from", "go"], GO_BENCH_BASE)
+    assert (code, err_go) == (0, "") and "BenchmarkParse" in out_go
+
+    code, out_cargo, err_cargo = run(["from", "cargo"], CARGO_BENCH_BASE)
+    assert (code, err_cargo) == (0, "") and "bench_parse" in out_cargo
+
+    gh_jobs = json.dumps(
+        {
+            "jobs": [
+                {
+                    "name": "test",
+                    "started_at": "2026-11-28T10:00:00Z",
+                    "completed_at": "2026-11-28T10:01:30Z",
+                    "conclusion": "success",
+                }
+            ]
+        }
+    )
+    code, out_act, err_act = run(["from", "actions"], gh_jobs)
+    assert (code, err_act) == (0, "") and "test" in out_act
+
+    ct_obj = json.dumps(
+        {"traceEvents": [{"name": "fetch", "ph": "X", "ts": 1000, "dur": 1200, "pid": 1, "tid": 1}]}
+    )
+    code, out_tr, err_tr = run(["from", "trace"], ct_obj)
+    assert (code, err_tr) == (0, "") and "fetch" in out_tr
+
+    # --json shorthand on table and diff
+    rows = json.dumps([{"model": "a", "acc": 0.82}, {"model": "b", "acc": 0.75}])
+    code_t, out_t, err_t = run(["table", "-", "--col", "model", "--col", "acc:bar", "--json"], rows)
+    assert (code_t, err_t) == (0, "") and len(json.loads(out_t)["rows"]) == 2
+
+    base = tmp_path / "b.json"
+    head = tmp_path / "h.json"
+    base.write_text(json.dumps(HYPERFINE_BASE), encoding="utf-8")
+    head.write_text(json.dumps(HYPERFINE_HEAD), encoding="utf-8")
+    code_d, out_d, err_d = run(["diff", str(base), str(head), "--json"])
+    assert (code_d, err_d) == (0, "")
+    payload = json.loads(out_d)
+    assert payload["failed"] is False and len(payload["rows"]) == 2

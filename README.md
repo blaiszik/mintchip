@@ -1,10 +1,18 @@
 # mintchip
 
-Word-sized graphics for the numbers in an agent's report. A trend, an interval, a before and
-after or a pass/fail run sits inside the sentence or table cell that mentions it, as plain text,
-Markdown or HTML, from one shell command. Python standard library only.
+**Word-sized graphics for the numbers in an agent's report — zero dependencies.**
+
+[Install](#install) · [Commands](#three-commands) · [SWE Pipes & Terminal Matrix](#swe-pipes-ci-benchmark-diffs--24-bit-terminal-matrix) · [18 Chips](#pick-a-chip-by-what-you-have) · [MCP & Agents](#for-agents) · [Python & Notebooks](#python) · [Live Gallery](https://blaiszik.github.io/mintchip/)
 
 ![One command, every surface: coding-agent numbers turned into inline chips, a shared-scale forest plot, and light/dark HTML](https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/opener.gif)
+
+**Why word-sized graphics?** Coding agents, terminal logs, and pull requests report numbers in
+text-first surfaces where full chart images are slow, noisy, or unsupported — leaving readers to
+scan walls of decimals by eye to spot a trend, a zero-crossing confidence interval, or a single
+outlier. Inspired by Tufte's sparklines, `mintchip` places the graphic right beside the number
+inside the sentence or table cell: plain Unicode/ASCII text, 24-bit terminal dot-matrix
+(`--matrix`), Markdown, SVG, and zero-JS popover HTML, using only the Python standard library
+(<15 ms startup).
 
 <!-- BEGIN mintchip:hero -->
 **Before**: the report as an agent usually writes it.
@@ -83,13 +91,16 @@ uv tool install mintchip            # isolated global CLI (recommended)
 # or run once with no install: uvx mintchip guide
 
 mintchip skill --install --global   # auto-detects Claude Code, Codex, Cursor, Gemini, Copilot, Antigravity
-# or via the open skills CLI:
+mintchip mcp --install              # registers the zero-dep `uvx mintchip mcp` stdio server
+# or install via plugin / extension / skills CLI:
 npx skills add blaiszik/mintchip
+claude plugin install https://github.com/blaiszik/mintchip --path plugins/claude-code
+gemini extensions install https://github.com/blaiszik/mintchip
 ```
 
 Python 3.10 or later, zero dependencies. It installs one command, `mintchip`.
 
-## Three commands (plus pipes & diffs)
+## Three commands
 
 <!-- BEGIN mintchip:commands -->
 **One chip.** Values fill the chip's slots in order; options are `--name value`.
@@ -131,25 +142,75 @@ warmup         0.75  +0.01 [·├┼○┤······]
 baseline       0.74   —
 ```
 
-Every command takes `--format text|md|ansi|html|svg|json`, `--ascii` and `--compact`. stdout carries
-only the result. A distortion, such as a clipped outlier or a cut axis, is marked in the chip and
-named in a warning on stderr; `--strict` makes that exit 1.
+Every command takes `--format text|md|ansi|html|svg|json` (or `--json`), `--matrix`, `--ascii` and
+`--compact`. stdout carries only the result. A distortion, such as a clipped outlier or a cut axis,
+is marked in the chip and named in a warning on stderr; `--strict` makes that exit 1.
 <!-- END mintchip:commands -->
 
-**Pipes, benchmark diffs, and diagnostics.** Parse real developer tool outputs with zero extra
-dependencies (`git-diff`, `hyperfine`, `junit`, `pytest-benchmark`, `go-bench`, `cargo-bench`,
-`github-actions`, `k6`, `esbuild`, `chrome-trace`), compare two runs in CI with the reusable
+## SWE pipes, CI benchmark diffs & 24-bit terminal matrix
+
+<!-- BEGIN mintchip:pipes -->
+**24-bit terminal dot-matrix (`--matrix`).** High-resolution 2×4 dot-matrix sparklines, confidence
+intervals, and uniform-height dot-density heatmaps in 24-bit ANSI with `--theme mint` (light) and
+`--theme mint_dark` (dark):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/terminal/matrix_table_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/terminal/matrix_table_light.svg">
+  <img alt="Shared-scale 2x4 dot-matrix terminal table rendered with --matrix and mint/mint_dark themes" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/terminal/matrix_table_light.svg">
+</picture>
+
+**Pipe real SWE tools directly into `mintchip from`.** Auto-detect (`auto`) or name any of 10
+zero-dependency parsers, including natural aliases (`pytest-benchmark`, `git`, `go`, `cargo`,
+`actions`, `trace`):
+
+```text
+$ git diff --numstat | mintchip from git-diff
+60·27·13% ██████▏███▏█
+
+$ mintchip from hyperfine bench.json
+Command                 Mean  Distribution
+                                           11        16
+───────────────────────────────────────────────────────
+mintchip spark ...   11.8 ms  med 11.70 ms [▆█▃▃▃·····]
+mintchip table ...   14.2 ms  med 14.10 ms [····▃█▃▃▃▃]
+mintchip render ...  12.9 ms  med 12.85 ms [·▅▅██▅·▅··]
+```
+
+**Noise-gated CI benchmark diffs (`mintchip diff`).** Compares baseline and candidate runs with
+shared-scale deltas, 95% CI overlap gating, and `--fail-on-regression`:
+
+```text
+$ mintchip diff main.json pr.json --fail-on-regression 5
+Benchmark     Base     Head  Delta                      95% CI
+                                          1.2      242            −74       +10
+───────────────────────────────────────────────────────────────────────────────
+small      1.92 ms  1.41 ms  1.92→1.41 ms [●·········]  −0.510 ms [·········●·]
+large       212 ms   151 ms    212→151 ms [······●─○·]     −61 ms [·├●······│·]
+nested       44 ms  47.2 ms  44.0→47.2 ms [··●·······]   +3.20 ms [·········●·]
+
+Compared 3 benchmarks: 2 improved, 1 regressed, 0 unchanged; worst regression nested (+7.3%, 44→47.2 ms); FAILED >5% gate (nested).
+mintchip: diff: regression exceeded 5% threshold: nested (+7.3%)
+# exit 1
+```
+<!-- END mintchip:pipes -->
+
+All 10 zero-dependency SWE parsers work via `mintchip from <format>` or `mintchip from auto`:
+
+- `git-diff` (`git`), `hyperfine`, `pytest-bench` (`pytest-benchmark`), `go-bench` (`go`),
+  `cargo-bench` (`cargo`), `junit`, `github-actions` (`actions`), `k6`, `esbuild`, and
+  `chrome-trace` (`trace`).
+
+Compare two benchmark runs automatically in CI with the reusable
 [`mintchip-diff` GitHub Action](https://github.com/blaiszik/mintchip/blob/main/.github/actions/mintchip-diff/action.yml),
-or verify glyph legibility in your terminal:
+emit machine-readable output from any command with `--json`, or verify terminal capabilities
+(`PATH`, installed skills, sister `mintfig`, UTF-8, ANSI, and `--matrix` dot-matrix probes):
 
 ```bash
-git diff --numstat | mintchip from git-diff             # share chip of changed lines by area
-mintchip from hyperfine bench.json --format md          # shared-scale dist + mean table
-mintchip from junit results.xml                         # pass/fail strip per suite
-mintchip diff main.json pr.json --fail-on-regression 5  # delta + CI forest plot (exit 1 on regression)
-mintchip table runs.json --braille --theme mint_dark --format ansi  # 2×4 Braille + 24-bit ANSI table
+mintchip from pytest-benchmark bench.json --format md --matrix
+mintchip spark 1.84 1.32 0.96 0.42 --json
 mintchip render report.txt --format html --fragment     # embeddable HTML fragment (no <html> shell)
-mintchip doctor                                         # check UTF-8, ANSI, and Unicode/ASCII glyphs
+mintchip doctor                                         # check PATH, skills, ANSI & --matrix probes
 ```
 
 ## Pick a chip by what you have
@@ -176,7 +237,7 @@ sentence, in a table beside its siblings, and at its edge cases, with the warnin
 | A position in a ranked field | [`rank`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#rank) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/rank_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/rank_light.svg"><img alt="rank" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/rank_light.svg"></picture> | `#2/18 [········●·]` |
 | Signed contributions from a start to a total | [`waterfall`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#waterfall) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/waterfall_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/waterfall_light.svg"><img alt="waterfall" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/waterfall_light.svg"></picture> | `0.63→0.82 (+0.19)` |
 | Counts through ordered stages | [`funnel`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#funnel) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/funnel_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/funnel_light.svg"><img alt="funnel" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/funnel_light.svg"></picture> | `1,200 → 290 (24%)` |
-| A value against target & bands | [`bullet`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#bullet) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/bullet_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/bullet_light.svg"><img alt="bullet" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/bullet_light.svg"></picture> | `82% ██████▌│` |
+| A value against target & bands | [`bullet`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#bullet) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/bullet_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/bullet_light.svg"><img alt="bullet" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/bullet_light.svg"></picture> | `240 req/s ██████▍│` |
 | Intensity across slots | [`heat`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#heat) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/heat_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/heat_light.svg"><img alt="heat" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/heat_light.svg"></picture> | `12 to 95 ms ░░▓█▓▒░` |
 | Sample shape (histogram) | [`hist`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#hist) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/hist_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/hist_light.svg"><img alt="hist" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/hist_light.svg"></picture> | `med 20.5 ms ▆█▃·▃··▃` |
 | Pass, fail & skip counts | [`status`](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#status) | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/status_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/status_light.svg"><img alt="status" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/chips/status_light.svg"></picture> | `142/148 pass ███████▓░` |
@@ -185,27 +246,36 @@ sentence, in a table beside its siblings, and at its edge cases, with the warnin
 
 ## For agents
 
-- `mintchip skill --install --global` installs the skill for Claude Code, Codex, Cursor, Gemini
-  CLI, GitHub Copilot, and Antigravity (auto-detected), or `--target agents-md` / `--target
-  claude-md` to upsert a marked block into `AGENTS.md` / `CLAUDE.md`. You can also install via
-  `npx skills add blaiszik/mintchip`.
+- **Native zero-dependency MCP server (`mintchip mcp`):** Pure-stdlib JSON-RPC 2.0 over stdio
+  (`{"command": "uvx", "args": ["mintchip", "mcp"]}`), exposing 5 schema-backed tools:
+  `mintchip_chip`, `mintchip_render`, `mintchip_table`, `mintchip_from`, and `mintchip_diff` (all
+  supporting `matrix: true` and `theme: "mint" | "mint_dark"`). Run `mintchip mcp --install`,
+  `mintchip mcp --status`, or `mintchip mcp --print-config`.
+- **Claude Code plugin & Gemini CLI extension:** Ready-to-install manifests at
+  [`plugins/claude-code/README.md`](https://github.com/blaiszik/mintchip/blob/main/plugins/claude-code/README.md),
+  [`gemini-extension.json`](https://github.com/blaiszik/mintchip/blob/main/gemini-extension.json),
+  and [`GEMINI.md`](https://github.com/blaiszik/mintchip/blob/main/GEMINI.md).
+- **Agent skills:** `mintchip skill --install --global` installs the skill for Claude Code, Codex,
+  Cursor, Gemini CLI, GitHub Copilot, and Antigravity (auto-detected), or `--target agents-md` /
+  `--target claude-md` to upsert a marked block into `AGENTS.md` / `CLAUDE.md`. You can also
+  install via `npx skills add blaiszik/mintchip`.
 - `mintchip guide` prints a cheat-sheet of under 6,000 characters: when a chip helps (and when to
-  leave plain numbers alone), the table above, the token grammar, and the three commands with real
+  leave plain numbers alone), the table above, the token grammar, and the core commands with real
   output. It is written for a system prompt.
 - [`skills/mintchip/SKILL.md`](https://github.com/blaiszik/mintchip/blob/main/skills/mintchip/SKILL.md)
   and [`llms.txt`](https://github.com/blaiszik/mintchip/blob/main/llms.txt) are generated directly
   from `mintchip guide --write .` so they never drift.
-- `mintchip guide --agents` prints a paragraph for your own `AGENTS.md` or `CLAUDE.md`:
+- `mintchip guide --agents` prints a concise paragraph for your own `AGENTS.md` or `CLAUDE.md`:
 
 <!-- BEGIN mintchip:agents -->
 ```markdown
 ## Reporting numbers with mintchip
-When you report numbers (results, benchmarks, test runs, timings, comparisons), give the ones
-with a shape a word-sized chip. Run `mintchip guide` once for the syntax. Then write the
-message with `{{kind …}}` directives, e.g. `{{spark 1.84 0.96 0.42}}` or
-`{{ci 0.08 0.05:0.11 level=0.95}}`, and pipe it through `mintchip render` (`--format md` for
-Markdown); put three or more comparable rows in `mintchip table`. Keep one chip per sentence,
-two at most, and leave numbers with no shape as plain numbers.
+When reporting benchmarks, test runs, timings, diffs, or trends, give numbers with shape a
+word-sized chip. Skip routine code edits, bug fixes, stack traces, and 1–3 bare scalars with no
+shape. Run `mintchip guide` once for syntax; pipe `{{kind …}}` prose through `mintchip render`
+(`--format md` for Markdown), put 3+ comparable rows in `mintchip table`, ingest SWE tool output
+via `mintchip from auto`, and gate benchmark regressions with `mintchip diff`. Keep 1–2 chips per
+sentence; use `mintfig` for multi-panel plots or journal plates.
 ```
 <!-- END mintchip:agents -->
 
@@ -249,6 +319,8 @@ Use the smallest visual that fits the numbers:
 >>> loss = mc.spark([1.84, 1.32, 0.96, 0.74, 0.61, 0.52, 0.46, 0.43, 0.42], band=(0.38, 0.48))
 >>> print(loss)
 0.42 (range 0.42 to 1.84) █▆▄▃▂▂▁▁▁
+>>> print(loss.text(matrix=True))
+0.42 (range 0.42 to 1.84) ⠑⠤⣀⣀⡀│⡀
 >>> lift = mc.ci(0.08, (0.05, 0.11), level=0.95)
 >>> print(mc.format_prose("Loss settled at {loss}; accuracy rose by {lift}.", loss=loss, lift=lift))
 Loss settled at 0.42 █▆▄▃▂▂▁▁▁; accuracy rose by +0.08 [·│···├─●─┤·].
@@ -263,13 +335,25 @@ retrieval  +0.08 [··│··├─●─┤·]
 warmup     +0.01 [·├┼○┤······]
 ```
 
-A chip is a small record; drawing happens when you render it: `chip.text(ascii=, compact=, color=)`,
-`chip.markdown()`, `chip.svg(theme=, standalone=)`, `chip.html()` (inline, with a popover that needs
-no JavaScript) and `chip.save('x.svg')`. Prose and tables render the same ways, and
-`mc.document(title, blocks)` makes a whole page styled by `mc.css()`.
+A chip is a small record; drawing happens when you render it:
+`chip.text(ascii=, compact=, color=, matrix=, theme=)`, `chip.markdown(matrix=)`,
+`chip.svg(theme=, standalone=)`, `chip.html()` (inline, with a popover that needs no JavaScript) and
+`chip.save('x.svg')`. Tables support the same `table.text(matrix=, color=, theme=)` API,
+`mc.ingest()` and `mc.diff_benchmarks()` expose the SWE parsers and CI diffing directly in Python,
+and `mc.document(title, blocks)` builds a standalone HTML page styled by `mc.css()`. In **Jupyter,
+Colab, and Marimo**, returning any `Chip` or `Table` renders automatically via `_repr_html_()`.
 <!-- END mintchip:python -->
 
-**Themes:** `theme="auto"` (default, follows light/dark CSS), `"light"`, `"dark"`, `"mono"`, plus zero-yellow **`"mint"`** and **`"mint_dark"`** (every role ≥ 4.5:1 WCAG AA contrast, matching `mintfig`'s mint surface themes).
+```python
+# Terminal 24-bit matrix table, SWE ingestion, and noise-gated benchmark diffing:
+print(tbl.text(matrix=True, color=True, theme="mint_dark"))
+result = mc.ingest("hyperfine", open("bench.json").read())
+diff = mc.diff_benchmarks("main.json", "pr.json", fail_on_regression=5.0)
+```
+
+**Themes:** `theme="auto"` (default, follows light/dark CSS), `"light"`, `"dark"`, `"mono"`, plus
+zero-yellow **`"mint"`** and **`"mint_dark"`** (every role ≥ 4.5:1 WCAG AA contrast, matching
+`mintfig`'s mint surface themes across terminal ANSI and HTML `data-mc-scheme`).
 
 ## Development
 

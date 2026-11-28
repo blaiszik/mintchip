@@ -2,6 +2,8 @@
 
 **Status:** `PASS` | **Mode:** `offline_rubric`
 
+> **Methodology note:** `offline_rubric` is a **deterministic CI spec regression gate** that verifies `SKILL.md` frontmatter and `AGENTS.md` snippet rules against 20 prompts with zero network calls. It guards against accidental spec drift in CI; it is **not** a live LLM routing measurement. To run live LLM trigger evaluations against Claude, Codex, or Gemini, execute `uv run python evals/trigger_eval/eval_triggers.py --live --agent <claude|codex|gemini>`.
+
 | Metric | Value | Gate |
 |---|---:|---:|
 | Recall (TP / Pos) | 100.0% (10/10) | >= 90% |
