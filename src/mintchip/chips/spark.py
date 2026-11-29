@@ -3,9 +3,9 @@
 Text: ``0.42 (range 0.42 to 1.84) ▇▅▃▂▁▁▁▁▁`` (one cell per point, at most CELLS cells): the
 value is the latest point, and the full form adds the series' range so a spike is in the
 numbers too; compact is the bare ``0.42``. With ``vs``: ``0.42 vs 0.61 ▇▅▃▂▁▁▁ ▇▆▅▄▃▃▃``.
-SVG: one ink line with an accent end point; ``vs`` in context ink; ``band`` as a context wash,
-at least BAND_H tall about its true centre so a narrow band stays visible; ``reference`` as a
-dashed context line.
+SVG: one ink line with an accent end point; ``vs`` in context ink; ``band`` as an accent tint
+behind the line, at least BAND_H tall about its true centre (shifted to stay inside the chip) so
+a narrow band reads as a region, not an underline; ``reference`` as a dashed context line.
 
 Distortions are announced (design rule 7): a range under 2% of the level adds ``±x%`` to the
 text and an axis-break mark to the SVG; a series longer than CELLS adds ``n=…`` to the text;
@@ -44,7 +44,8 @@ from ..spec import (
 CELLS = 12  # most text cells per series; longer series are downsampled, keeping spikes
 END_R = 2.25  # radius of the accent end point
 LOW_VARIATION = 0.02  # a domain narrower than this fraction of its level is "zoomed"
-BAND_H = 3.0  # least drawn height of a band, about its true centre (facts give the true bounds)
+BAND_H = 5.0  # least drawn height of a band, about its true centre (facts give the true bounds)
+BAND_TINT = 0.2  # the band's accent opacity: a region behind the line, lighter than any data
 
 
 @chip(
@@ -330,11 +331,11 @@ def _svg(chip: Chip, c: Canvas) -> None:
         lo, hi = max(s["band"][0], c.domain[0]), min(s["band"][1], c.domain[1])
         if lo < hi:
             top, bottom = c.y(hi), c.y(lo)
-            narrow = bottom - top < BAND_H
-            if narrow:  # a given band is always visible: widen it about its true centre
+            if bottom - top < BAND_H:  # a given band is always visible: widen it about its centre
                 mid = (top + bottom) / 2
-                top, bottom = max(mid - BAND_H / 2, 0.5), min(mid + BAND_H / 2, c.height - 0.5)
-            c.rect(c.left, top, c.right - c.left, bottom - top, role="context", narrow=narrow)
+                top = min(max(mid - BAND_H / 2, 0.5), c.height - 0.5 - BAND_H)
+                bottom = top + BAND_H
+            c.rect(c.left, top, c.right - c.left, bottom - top, role="accent", opacity=BAND_TINT)
     if s["reference"] is not None and c.contains(s["reference"]):
         y = c.y(s["reference"])
         c.line(c.left, y, c.right, y, role="context", dash=(2, 1.5))

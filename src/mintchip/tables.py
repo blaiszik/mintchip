@@ -84,8 +84,10 @@ class Table:
         title: str | None = None,
         highlight: Sequence[str] = (),
         baseline: str | None = None,
+        notes: Sequence[str] = (),
     ) -> None:
         self.columns = tuple(columns)
+        self.notes = tuple(notes)  # table-level warnings (inferred kinds, unmatched rows)
         self.rows = tuple(tuple(r) for r in rows)
         self.index = tuple(index) if index is not None else tuple(range(len(self.rows)))
         self.sort, self.descending, self.limit, self.title = sort, descending, limit, title
@@ -136,10 +138,12 @@ class Table:
     # --- warnings -----------------------------------------------------------------------------
     @cached_property
     def warnings(self) -> tuple[str, ...]:
-        """Every cell's warnings, prefixed with its row and column, then any layout notes from
-        the text render (a shortened column, a table wider than 80 characters)."""
+        """Table-level notes first (a kind inferred as ``ci``, a highlight or baseline that
+        matches no row), then every cell's warnings, prefixed with its row and column, then
+        any layout notes from the text render (a shortened column, a table wider than 80
+        characters)."""
         name_col = next((j for j, c in enumerate(self.columns) if c.kind == "text"), None)
-        out = []
+        out = list(self.notes)
         for i, row in zip(self.index, self.rows, strict=True):
             who = f"row {i}"
             if name_col is not None and isinstance(row[name_col], str):
@@ -209,6 +213,8 @@ class Table:
         rows = []
         for v, (g, rendered) in zip(values, glyphs, strict=True):
             if gw:
+                if color and g:  # bracketed, so a highlighted row can leave its glyphs unbolded
+                    rendered = f"{_GLYPH_ON}{rendered}{_GLYPH_OFF}"
                 rows.append((f"{v} {g.ljust(gw)}", f"{v} {rendered}{' ' * (gw - len(g))}"))
             else:
                 rows.append((v, v))
@@ -328,13 +334,12 @@ class Table:
                 prefix = ("> " if ascii else "▸ ") if hi else (". " if ascii else "· ") if base else "  "
             else:
                 prefix = ""
-            line = (
-                prefix + sep.join(b.cell(i, w) for b, w in zip(blocks, widths, strict=True))
-            ).rstrip()
-            if color:
-                if hi:
-                    line = _ansi_wrap(line, "1")
-                elif base:
+            line = prefix + sep.join(b.cell(i, w) for b, w in zip(blocks, widths, strict=True))
+            if color and hi:
+                line = _bold_text_only(line.rstrip())
+            else:
+                line = line.replace(_GLYPH_ON, "").replace(_GLYPH_OFF, "").rstrip()
+                if color and base:
                     line = _ansi_wrap(line, "2")
             lines.append(line)
         return "\n".join(line.rstrip() for line in lines), notes
@@ -651,6 +656,21 @@ def _align_glyphs(kind: str, glyphs: list[tuple[str, str]]) -> list[tuple[str, s
     return out
 
 
+_GLYPH_ON, _GLYPH_OFF = "\ue000", "\ue001"  # bracket a glyph in a coloured row (not spaces)
+
+
+def _bold_text_only(line: str) -> str:
+    """Bold a highlighted row's names and numbers but not its glyphs: a terminal or browser
+    draws bold Braille and box glyphs from another face (dense dot grids, heavier whiskers), so
+    bolding them would change the mark's shape, not just its emphasis."""
+    head, *glyphs = line.split(_GLYPH_ON)
+    out = [head.replace("\x1b[0m", "\x1b[0m\x1b[1m")]
+    for part in glyphs:
+        glyph, rest = part.split(_GLYPH_OFF, 1)
+        out += ["\x1b[22m", glyph, "\x1b[0m\x1b[1m", rest.replace("\x1b[0m", "\x1b[0m\x1b[1m")]
+    return "\x1b[1m" + "".join(out) + "\x1b[0m"
+
+
 def _ansi_wrap(line: str, sgr: str) -> str:
     """Wrap a line in an ANSI SGR code, re-opening it after any inner reset."""
     return f"\x1b[{sgr}m" + line.replace("\x1b[0m", f"\x1b[0m\x1b[{sgr}m") + "\x1b[0m"
@@ -697,7 +717,8 @@ def table(
     (``"bar"``, ``"ci"``, ``"spark"``, ``"num"``, …), ``"text"``, or a dict ``{"chip": kind,
     "header": str, "share": bool, **constructor keyword arguments for every cell}``. With
     ``columns=None`` every key of the first row is shown: strings as text, numbers as ``num``,
-    lists of numbers as ``spark``.
+    lists of numbers as ``spark``, except that a column whose every cell is an ordered
+    ``[estimate, low, high]`` is drawn as ``ci`` (with a warning saying so).
 
     A cell is a ``Chip``, a dict of constructor arguments, or a bare value filling the kind's
     positional parameters in order (a list or tuple is unpacked when the kind has several, and a
@@ -710,6 +731,7 @@ def table(
     """
     data = _load_rows(rows)
     cols = _columns(columns, data)
+    _check_keys(cols, data)
     keys = [c.key for c in cols]
     if sort is not None and sort not in keys:
         raise ChipError(
@@ -729,6 +751,13 @@ def table(
     hi = _normalize_highlight(highlight)
     base = _normalize_baseline(baseline)
     built = [[_cell(i, c, row.get(c.key)) for c in cols] for i, row in enumerate(data)]
+    notes = [
+        f"column {c.key!r}: every cell is [estimate, low, high] with low <= estimate <= high, "
+        f"so it is drawn as a ci; give the kind (e.g. {c.key}:spark) for a sparkline."
+        for c in cols
+        if c.kind == "ci" and _inferred(columns, c.key)
+    ]
+    notes += _unmatched(cols, built, hi, base)
     for j, c in enumerate(cols):
         if c.kind == "share" and "sort" not in c.options:
             _keep_part_order(built, j)
@@ -758,7 +787,68 @@ def table(
         title=title,
         highlight=hi,
         baseline=base,
+        notes=notes,
     )
+
+
+def _check_keys(cols: list[_Column], rows: list[Mapping[str, Any]]) -> None:
+    """A column whose key no row has would render as a column of empty cells: refuse it."""
+    if not rows:
+        return
+    present: dict[str, None] = {}
+    for r in rows:
+        present.update(dict.fromkeys(map(str, r)))
+    for c in cols:
+        if c.key in present:
+            continue
+        import difflib
+
+        names = list(present)
+        close = difflib.get_close_matches(c.key, names, n=1, cutoff=0.4)
+        hint = f"Did you mean {close[0]!r}? " if close else ""
+        raise ChipError(
+            f"mintchip.table: column {c.key!r} is not a key of any row.",
+            fix_hint=f"{hint}The rows have: {', '.join(map(repr, names))}.",
+        )
+
+
+def _inferred(columns: Any, key: str) -> bool:
+    """Whether column ``key``'s kind was inferred rather than given."""
+    if columns is None:
+        return True
+    spec = columns.get(key) if isinstance(columns, Mapping) else None
+    return isinstance(spec, Mapping) and not spec.get("chip")
+
+
+def _unmatched(
+    cols: list[_Column], built: list[list[Cell]], highlight: Sequence[str], baseline: str | None
+) -> list[str]:
+    """Warnings for a highlight or baseline name that matches no row's first text cell."""
+    wanted = [("highlight", h) for h in highlight]
+    if baseline is not None:
+        wanted.append(("baseline", baseline))
+    if not wanted:
+        return []
+    name_col = next((j for j, c in enumerate(cols) if c.kind == "text"), None)
+    if name_col is None:
+        return [
+            f"{what} {name!r} matches no row: the table has no text column to match it against."
+            for what, name in wanted
+        ]
+    names = [r[name_col] for r in built if isinstance(r[name_col], str)]
+    out = []
+    for what, name in wanted:
+        if name in names:
+            continue
+        import difflib
+
+        close = difflib.get_close_matches(name, names, n=1)
+        hint = f" Did you mean {close[0]!r}?" if close else ""
+        out.append(
+            f"{what} {name!r} matches no row in column {cols[name_col].key!r}; "
+            f"nothing is emphasised.{hint}"
+        )
+    return out
 
 
 def _normalize_highlight(highlight: Any) -> tuple[str, ...]:
@@ -957,9 +1047,29 @@ def _infer(key: str, rows: list[Mapping[str, Any]]) -> str:
         if _is_number(v):
             return "num"
         if isinstance(v, (list, tuple)) and v and all(x is None or _is_number(x) for x in v):
-            return "spark"
+            return "ci" if _all_triples(key, rows) else "spark"
         return "text"
     return "text"
+
+
+def _all_triples(key: str, rows: list[Mapping[str, Any]]) -> bool:
+    """Whether every non-empty cell of column ``key`` is an ordered ``[est, lo, hi]``."""
+    seen = False
+    for r in rows:
+        v = r.get(key)
+        if isinstance(v, str):
+            if not v.strip():
+                continue
+            v = _parse(v)
+        if v is None or (isinstance(v, float) and math.isnan(v)):
+            continue
+        if not (isinstance(v, (list, tuple)) and len(v) == 3 and all(map(_is_number, v))):
+            return False
+        est, lo, hi = (float(x) for x in v)
+        if not lo <= est <= hi:
+            return False
+        seen = True
+    return seen
 
 
 def _cell(i: int, col: _Column, v: Any) -> Cell:

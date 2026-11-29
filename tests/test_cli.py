@@ -255,7 +255,7 @@ def test_cli_ergonomics_version_zero_args_tty_out_html_ascii_and_exports(
     code, out, err = run(
         ["table", "--format", "html", "-o", str(table_html)], rows_json
     )
-    assert (code, out, err) == (0, "", "")
+    assert (code, out) == (0, "") and "so it is drawn as a ci" in err, "lift holds triples"
     html_text = table_html.read_text(encoding="utf-8")
     assert html_text.startswith("<!doctype html>")
     assert '<meta charset="utf-8">' in html_text
@@ -263,7 +263,7 @@ def test_cli_ergonomics_version_zero_args_tty_out_html_ascii_and_exports(
 
     # --fragment for bare table HTML
     code, frag, err = run(["table", "--format", "html", "--fragment"], rows_json)
-    assert (code, err) == (0, "") and frag.startswith("<table") and "<!doctype" not in frag.lower()
+    assert code == 0 and frag.startswith("<table") and "<!doctype" not in frag.lower()
 
     # --format md --ascii is pure ASCII for Table and Chip
     code, md_ascii, err = run(["table", "--col", "model", "--col", "acc:bar", "--format", "md", "--ascii"], rows_json)

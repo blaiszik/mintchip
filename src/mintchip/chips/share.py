@@ -1,7 +1,7 @@
 """share: parts of a whole, as one run of ink in opacity steps, largest first by default.
 
-Text: ``62·28·10% ██████▏███▏█``: the parts' percentages, then CELLS cells split among them,
-separated by thin gaps. SVG: one bar of segments in ink at falling opacity, with gaps.
+Text: ``code 62·docs 28·tests 10% ██████▏███▏█``: each part's name and percentage (compact:
+``62·28·10%``, numbers only), then CELLS cells split among them, separated by thin gaps. SVG: one bar of segments in ink at falling opacity, with gaps.
 Never categorical colours, never textures.
 
 ``sort=False`` keeps the caller's order instead, and the opacity steps follow position, so in
@@ -135,7 +135,12 @@ def _pct(f: float) -> str:
 def _text(chip: Chip, o: TextOptions) -> TextOut:
     s = chip.stats
     sep = "/" if o.ascii else "·"  # "62.28.10%" would read as one decimal number
-    value = sep.join(_pct(f) for f in s["fracs"]) + "%"
+    pcts = [_pct(f) for f in s["fracs"]]
+    if not o.compact:  # the numbers alone do not say which part is which
+        last = len(pcts) - 1
+        names = ["other" if s["folded"] and i == last else n for i, n in enumerate(s["names"])]
+        pcts = [f"{n} {p}" for n, p in zip(names, pcts, strict=True)]
+    value = sep.join(pcts) + "%"
     glyph: list[tuple[str, str | None]] = []
     last = len(s["cells"]) - 1
     for i, (n, small) in enumerate(zip(s["cells"], s["small"], strict=True)):

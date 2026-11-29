@@ -24,6 +24,7 @@ import contextlib
 import html
 import io
 import json
+import os
 import re
 import shlex
 import sys
@@ -1120,6 +1121,27 @@ def _parse_ansi_runs(line: str) -> list[tuple[str, str | None, bool, bool]]:
     return runs
 
 
+# Braille dot bit -> (column, row) in the 2x4 cell, and where dots sit in a 13 px text cell.
+_BRAILLE_DOTS = {0: (0, 0), 1: (0, 1), 2: (0, 2), 6: (0, 3), 3: (1, 0), 4: (1, 1), 5: (1, 2), 7: (1, 3)}
+_DOT_X = (2.15, 5.7)  # dot centres from the cell's left edge (cell 7.85 wide)
+_DOT_Y = (-9.6, -6.3, -3.0, 0.3)  # dot centres from the text baseline
+_DOT_R = 1.2
+
+
+def _braille_dots(
+    bits: int, x0: float, baseline: float, fill: str, dim: bool, dim_opacity: str
+) -> list[str]:
+    """One Braille cell's raised dots as circles. Fonts disagree on Braille: macOS falls back
+    to a face that draws every unraised dot as a ring, so a sparse cell reads as a full grid."""
+    op = f' fill-opacity="{dim_opacity}"' if dim else ""
+    return [
+        f'<circle cx="{_num(x0 + _DOT_X[c])}" cy="{_num(baseline + _DOT_Y[r])}" '
+        f'r="{_num(_DOT_R)}" fill="{fill}"{op}/>'
+        for bit, (c, r) in _BRAILLE_DOTS.items()
+        if bits >> bit & 1
+    ]
+
+
 def ansi_terminal_svg(title_cmd: str, ansi_text: str, *, theme: str) -> str:
     """Render real 24-bit ANSI output into a crisp static light or dark terminal card SVG."""
     dark = theme == "dark"
@@ -1171,6 +1193,7 @@ def ansi_terminal_svg(title_cmd: str, ansi_text: str, *, theme: str) -> str:
     for idx, line in enumerate(lines):
         y = chrome_h + pad_top + (idx + 1) * line_h - 4.5
         tspans: list[str] = []
+        col = 0
         for text, fg, bold, dim in _parse_ansi_runs(line):
             attrs = []
             if fg:
@@ -1180,7 +1203,16 @@ def ansi_terminal_svg(title_cmd: str, ansi_text: str, *, theme: str) -> str:
             if dim:
                 attrs.append(f'fill-opacity="{dim_opacity}"')
             attr_s = (" " + " ".join(attrs)) if attrs else ""
-            tspans.append(f"<tspan{attr_s}>{html.escape(text)}</tspan>")
+            for piece in re.findall(r"[\u2800-\u28ff]+|[^\u2800-\u28ff]+", text):
+                if "\u2800" <= piece[0] <= "\u28ff":  # dots as circles, not a font's Braille
+                    for k, ch in enumerate(piece):
+                        x0 = pad_x + (col + k) * char_w
+                        paint = fg or fg_default
+                        parts += _braille_dots(ord(ch) - 0x2800, x0, y, paint, dim, dim_opacity)
+                else:  # each run placed at its column, so no font drifts it off the grid
+                    x = _num(pad_x + col * char_w)
+                    tspans.append(f'<tspan x="{x}"{attr_s}>{html.escape(piece)}</tspan>')
+                col += len(piece)
         parts.append(
             f'<text x="{_num(pad_x)}" y="{_num(y)}" font-family="{_TERM_FONT}" '
             f'font-size="{_num(fs)}" fill="{fg_default}" xml:space="preserve">'
@@ -1288,19 +1320,47 @@ def has_svg(kind: str) -> bool:
     return mc.REGISTRY[kind].svg is not None
 
 
-def python_session(lines: list[str]) -> str:
-    """Run ``lines`` as an interactive session and return it with real output, doctest-style."""
-    console = code.InteractiveConsole({})
+class _StrictConsole(code.InteractiveConsole):
+    """A console whose errors stop the build instead of printing a traceback to stderr."""
+
+    def showtraceback(self) -> None:
+        raise RuntimeError("README Python line failed") from sys.exc_info()[1]
+
+    def showsyntaxerror(self, filename: str | None = None, **_: Any) -> None:
+        raise RuntimeError("README Python line is not valid Python") from sys.exc_info()[1]
+
+
+def python_session(lines: list[str], files: dict[str, str] | None = None) -> str:
+    """Run ``lines`` as an interactive session and return it with real output, doctest-style.
+    ``files`` are written to a temporary working directory first, for lines that open them.
+    Any line that raises stops the build, so a README snippet cannot be broken."""
+    console = _StrictConsole({})
     shown = []
-    for line in lines:
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            more = console.push(line)
-        assert not more, f"incomplete statement: {line}"
-        shown.append(f">>> {line}")
-        if buf.getvalue():
-            shown.append(buf.getvalue().rstrip("\n"))
+    with tempfile.TemporaryDirectory() as tmp, _chdir(tmp):
+        for name, content in (files or {}).items():
+            Path(name).write_text(content, encoding="utf-8")
+        for line in lines:
+            shown += _session_line(console, line)
     return "\n".join(shown)
+
+
+@contextlib.contextmanager
+def _chdir(path: str) -> Any:
+    old = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
+
+
+def _session_line(console: code.InteractiveConsole, line: str) -> list[str]:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        more = console.push(line)
+    assert not more, f"incomplete statement: {line}"
+    out = buf.getvalue().rstrip("\n")
+    return [f">>> {line}", out] if out else [f">>> {line}"]
 
 
 # ================================================================================================
@@ -1444,6 +1504,23 @@ def readme_blocks() -> dict[str, str]:
         "styled by `mc.css()`. In **Jupyter, Colab, and Marimo**, returning any `Chip` or "
         "`Table` renders automatically via `_repr_html_()`."
     )
+
+    swe = python_session(
+        [
+            "import mintchip as mc",
+            'bench = mc.ingest(open("bench.json").read(), fmt="hyperfine")',
+            "print(bench)",
+            'diff = mc.diff_benchmarks("main.json", "pr.json", fail_on_regression=5.0)',
+            "print(diff.takeaway)",
+            "diff.failed",
+        ],
+        files={
+            "bench.json": json.dumps(SWE_HYPERFINE),
+            "main.json": json.dumps(SWE_DIFF_MAIN),
+            "pr.json": json.dumps(SWE_DIFF_PR),
+        },
+    )
+    blocks["python-swe"] = f"```python\n{swe}\n```"
     return blocks
 
 

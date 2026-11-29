@@ -174,7 +174,7 @@ $ mintchip strip pass pass pass warn fail pass skip --names lint,types,unit,docs
 
 ```text
 $ mintchip share src=310 tests=142 docs=48 --unit lines
-62·28·9.6% ██████▏███▏█
+src 62·tests 28·docs 9.6% ██████▏███▏█
 ```
 
 **Coverage.** Against the previous run and the project's target:
@@ -567,9 +567,9 @@ You have: parts of a whole.
 
 ```text
 $ mintchip share code=62 docs=28 tests=10 --label 'Changed lines'
-62·28·10% ██████▏███▏█
+code 62·docs 28·tests 10% ██████▏███▏█
 $ mintchip share code=62 docs=28 tests=10 --label 'Changed lines' --ascii
-62/28/10% ######|###|#
+code 62/docs 28/tests 10% ######|###|#
 $ mintchip share code=62 docs=28 tests=10 --label 'Changed lines' --compact
 62·28·10% ██████▏███▏█
 ```
@@ -580,7 +580,7 @@ Edge cases:
 
   ```text
   $ mintchip share code=97 docs=2.5 tests=0.5
-  97·2.5·0.5% ████████▏▄▏▄
+  code 97·docs 2.5·tests 0.5% ████████▏▄▏▄
   mintchip: warning: docs (2.5%) is under one text cell of 10; it is drawn as one half-height cell (▄) taken from the largest part.
   mintchip: warning: tests (0.5%) is under one text cell of 10; it is drawn as one half-height cell (▄) taken from the largest part.
   ```
@@ -588,14 +588,14 @@ Edge cases:
 
   ```text
   $ mintchip share a=30 b=20 c=15 d=10 e=8 f=7 g=5 h=5
-  30·20·15·35% ███▏██▏█▏███ other=5
+  a 30·b 20·c 15·other 35% ███▏██▏█▏███ other=5
   mintchip: warning: 5 parts beyond the largest 3 are folded into one 'other' segment (35%), drawn last (marked other=5).
   ```
 - **In the given order.** <picture><source media="(prefers-color-scheme: dark)" srcset="output/edge/share-in-the-given-order_dark.svg"><source media="(prefers-color-scheme: light)" srcset="output/edge/share-in-the-given-order_light.svg"><img alt="In the given order" src="output/edge/share-in-the-given-order_light.svg"></picture>
 
   ```text
   $ mintchip share tests=10 docs=28 code=62 --no-sort
-  10·28·62% █▏███▏██████
+  tests 10·docs 28·code 62% █▏███▏██████
   ```
 
 <a id="ratio"></a>

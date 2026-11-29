@@ -21,8 +21,9 @@ def test_crossing_the_reference_is_hollow_in_text_and_svg() -> None:
     svg = c.svg()
     ring = re.search(r'<circle cx="([\d.]+)" cy="8" r="2.5" style="fill:none', svg)
     assert ring, "hollow dot is a ring with fill:none"
-    whisker = re.findall(r'<path d="([^"]+)"', svg)[1]
+    axis, _ref, whisker = re.findall(r'<path d="([^"]+)"', svg)[:3]
     assert whisker.count("M") == 2, "the whisker stops at the ring's edge"
+    assert axis.count("M") == 2, "so does the axis under it"
 
 
 def test_shared_domain_and_cut_interval() -> None:
@@ -66,5 +67,19 @@ def test_alone_the_svg_spans_its_marks_but_a_shared_domain_is_kept() -> None:
     c = mc.ci(0.08, (0.05, 0.11), level=0.95)
     xs = [float(x) for x in re.findall(r"M([\d.]+) ", c.svg())]
     assert min(xs) < 4 and max(xs) > 68, "no blank margin around a lone chip"
-    shared = [float(x) for x in re.findall(r"M([\d.]+) ", c.svg(domain=(-0.1, 0.2)))]
-    assert min(shared) > 20, "an imposed domain is drawn as given"
+    paths = re.findall(r'<path d="M([\d.]+) [^"]*" style="([^"]*)"', c.svg(domain=(-0.1, 0.2)))
+    ink = [x for x, st in paths if "stroke-opacity" not in st]  # the marks, not the axis
+    assert ink and min(float(x) for x in ink) > 20, "an imposed domain is drawn as given"
+
+
+def test_a_faint_axis_joins_the_reference_to_the_interval() -> None:
+    """In prose the zero tick sat apart from the whisker with blank space between, reading
+    as a stray "|"; one faint axis across the scale makes them one scale."""
+    c = mc.ci(0.08, (0.05, 0.11), level=0.95)
+    axis = re.search(r'<path d="M([\d.]+) 8L([\d.]+) 8" style="([^"]+)"', c.svg())
+    assert axis, "the first mark is a horizontal axis at mid-height"
+    ref_x = float(re.search(r'<path d="M([\d.]+) 1.5L', c.svg())[1])
+    assert float(axis[1]) <= ref_x and float(axis[2]) >= 68, "it runs from the tick past the whisker"
+    assert "stroke-width:1.5" in axis[3] and "stroke-opacity:0.45" in axis[3], "the tick's tone"
+    alone = mc.ci(20.3, (19.1, 21.4), reference=None).svg()
+    assert "stroke-opacity" not in alone, "no reference, nothing to join"

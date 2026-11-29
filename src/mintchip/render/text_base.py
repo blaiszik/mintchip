@@ -212,6 +212,10 @@ def _hex_sgr(colour: str) -> str | None:
     return f"38;2;{rgb[0]};{rgb[1]};{rgb[2]}" if rgb is not None else None
 
 
+RAMP_FLOOR = 0.45  # share of accent in the ramp's lowest colour: the lowest slot is data, so it
+# must stay visible as a few dots on the paper (at 0.2 it all but vanished)
+
+
 def _ramp_sgr(t: float, active: Theme | None, *, force_truecolor: bool = False) -> str | None:
     """Return an SGR foreground code along the active theme's accent ramp for ``t`` in [0, 1].
 
@@ -232,18 +236,8 @@ def _ramp_sgr(t: float, active: Theme | None, *, force_truecolor: bool = False) 
             if ink_rgb is not None
             else False
         )
-        if is_dark:
-            base = (
-                round(26 * 0.78 + accent[0] * 0.22),
-                round(32 * 0.78 + accent[1] * 0.22),
-                round(38 * 0.78 + accent[2] * 0.22),
-            )
-        else:
-            base = (
-                round(242 * 0.82 + accent[0] * 0.18),
-                round(245 * 0.82 + accent[1] * 0.18),
-                round(244 * 0.82 + accent[2] * 0.18),
-            )
+        paper = (26, 32, 38) if is_dark else (242, 245, 244)
+        base = tuple(round(p * (1 - RAMP_FLOOR) + a * RAMP_FLOOR) for p, a in zip(paper, accent, strict=True))
     else:
         # Auto theme in true-color mode: neutral mid-to-mint ramp legible on light & dark terminals.
         base = (136, 184, 170)

@@ -86,7 +86,7 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
 - Give numbers with shape a chip (trend, interval, before/after, pass/fail, share) after the
   words they support.
 - A number with no shape is just a number: write 0.82. One chip per sentence is normal;
-  two is the ceiling. Three or more comparable values make a table (`mintchip table`).
+  two is the ceiling. 3+ comparable rows make a table (`mintchip table`).
 - Skip routine code edits, bug fixes, stack traces, and 1–3 bare scalars.
 - Use `mintchip` for inline chips & terminal/PR tables; reach for `mintfig` for
   multi-panel plots, 2D relationships, publication plates, or Matplotlib auditing.
@@ -94,8 +94,8 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
 ## Pick a chip by what you have
 {_shape_table()}
 
-Glyphs: spark shows its latest value; strip `█` pass, `▄` warn, `×` fail, `·` skip; ci `●`
-excludes reference `│`, `○` crosses it.
+Glyphs: spark shows its last value; strip `█` pass, `▄` warn, `×` fail, `·` skip; ci `●`
+excludes reference `│`, `○` crosses it; delta `○` before, `●` after.
 
 ## One grammar for commands and directives
 `mintchip spark 1.84 0.96 0.42 --band 0.38:0.48` == `{{{{spark 1.84 0.96 0.42 band=0.38:0.48}}}}`.
@@ -129,7 +129,7 @@ EOF
 {_run(["table", "-", *_TABLE_ARGS], rows)}
 ```
 Rows: JSON, JSONL, CSV or TSV from a file or stdin (`-`). `--col KEY[:KIND[:HEADER]]` (inferred
-if omitted); `ci` cells take `[est, lo, hi]`; columns share scales. `--set KEY.OPTION=VALUE`,
+if omitted; `[est, lo, hi]` cells → `ci`); columns share scales. `--set KEY.OPTION=VALUE`,
 `--sort KEY` (`--asc`/`--desc`), `--limit N`, `--highlight ROW`, `--baseline ROW`.
 
 ## 4. SWE tool outputs & benchmark diffs

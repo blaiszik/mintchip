@@ -17,6 +17,9 @@ def test_guide_is_short_and_covers_every_kind() -> None:
         assert entry["have"] in text and k.example_chip().text() in text
     for rule in ("two is the ceiling", "make a table", "just a number"):
         assert rule in text
+    # one glyph, two meanings: the legend says which (ci zero vs delta before/after)
+    assert "ci `●`\nexcludes reference `│`, `○` crosses it; delta `○` before, `●` after." in text
+    assert "`[est, lo, hi]` cells → `ci`" in text, "a triple column is inferred as ci"
     for command in (
         "$ mintchip ci ",
         "$ mintchip render - <<'EOF'",

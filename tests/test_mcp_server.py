@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -259,3 +260,90 @@ class TestMcpHostConfigAndCli:
 
         code, _, err_bad = run(["mcp", "--install", "--target", "bogus", "--dry-run"])
         assert code == 2 and "unknown target" in err_bad
+
+
+class TestMcpWarningsAndRobustness:
+    def test_warnings_reach_content_not_only_structured_content(self) -> None:
+        """Clients show the model ``content``; a warning only in ``structuredContent`` is lost."""
+        server = mcp_server.MCPServer()
+        over = _call(server, "mintchip_chip", {"kind": "bar", "args": {"value": 82}})
+        text = over["content"][0]["text"]
+        assert text.startswith("8,200% ") and "\n\nwarnings:\n- value 8,200% exceeds" in text
+        assert over["structuredContent"]["warnings"], "still structured too"
+
+        as_json = _call(server, "mintchip_chip",
+                        {"kind": "bar", "args": {"value": 82}, "format": "json"})  # fmt: skip
+        assert json.loads(as_json["content"][0]["text"])["kind"] == "bar", "payload stays JSON"
+        assert as_json["content"][1]["text"].startswith("warnings:\n- value 8,200%")
+
+        rendered = _call(server, "mintchip_render", {"text": "Fill {{bar 1.5}}.", "check": True})
+        assert "warnings:\n- " in rendered["content"][0]["text"]
+
+        rows = [{"model": "a", "lift": [0.08, 0.05, 0.11]}, {"model": "b", "lift": [0.01, 0, 0.04]}]
+        tbl = _call(server, "mintchip_table", {"rows": rows})
+        assert "drawn as a ci" in tbl["content"][0]["text"]
+
+        clean = _call(server, "mintchip_chip", {"kind": "spark", "args": {"values": [1, 2, 3]}})
+        assert len(clean["content"]) == 1 and "warnings" not in clean["content"][0]["text"]
+
+    def test_table_and_diff_refuse_silent_wrong_output(self) -> None:
+        server = mcp_server.MCPServer()
+        bad = _call(server, "mintchip_table",
+                    {"rows": [{"model": "a", "acc": 0.8}], "columns": {"accuracy": "bar"}})  # fmt: skip
+        assert bad["isError"] and "Did you mean 'acc'?" in bad["content"][0]["text"]
+        args = {"base": '{"x": 0, "slow": 5}', "head": '{"x": 1}', "fail_on_regression": 5}
+        res = _call(server, "mintchip_diff", args)
+        assert res["structuredContent"]["failed"] is True
+        assert "percent change is undefined" in res["content"][0]["text"]
+        res = _call(server, "mintchip_diff", {**args, "head": '{"x": 0}', "allow_missing": True})
+        assert res["structuredContent"]["failed"] is False
+
+    def test_serves_utf8_through_a_non_utf8_stream(self) -> None:
+        """Windows pipes use the ANSI code page; cp1252 cannot encode a glyph."""
+        req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "mintchip_chip",
+                          "arguments": {"kind": "spark", "args": {"values": [1, 2, 3]}}}}  # fmt: skip
+        raw_in = io.BytesIO((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"))
+        raw_out = io.BytesIO()
+        stdin = io.TextIOWrapper(raw_in, encoding="cp1252")
+        stdout = io.TextIOWrapper(raw_out, encoding="cp1252")
+        assert mcp_server.run_stdio_server(stdin=stdin, stdout=stdout) == 0
+        resp = json.loads(raw_out.getvalue().decode("utf-8"))
+        assert resp["result"]["content"][0]["text"].endswith("▁▅█")
+        stdout.write("still open")  # the server hands the stream back without closing it
+
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+        proc = subprocess.run([sys.executable, "-m", "mintchip", "mcp"], input=raw_in.getvalue(),
+                              capture_output=True, env=env, check=False)  # fmt: skip
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+        assert "▁▅█" in json.loads(proc.stdout.decode("utf-8"))["result"]["content"][0]["text"]
+
+    def test_one_bad_request_does_not_end_the_session(self, monkeypatch) -> None:
+        deep = "[" * 50000 + "]" * 50000
+        ping = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+        out = io.StringIO()
+        server = mcp_server.MCPServer()
+
+        def boom(arguments):
+            raise KeyError("surprise")
+
+        monkeypatch.setattr(server, "_tool_chip", boom)
+        call = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                           "params": {"name": "mintchip_chip", "arguments": {}}})  # fmt: skip
+        monkeypatch.setattr(server, "handle_request", _raise_on_id(server.handle_request, 4))
+        crash = json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"})
+        server.serve(stdin=io.StringIO(f"{deep}\n{ping}\n{call}\n{crash}\n{ping}\n"), stdout=out)
+        lines = [json.loads(ln) for ln in out.getvalue().splitlines()]
+        assert [ln.get("id") for ln in lines] == [None, 2, 3, 4, 2], "every request answered"
+        assert lines[0]["error"]["code"] == -32700
+        assert lines[2]["result"]["isError"] and "KeyError" in lines[2]["result"]["content"][0]["text"]
+        assert lines[3]["error"]["code"] == -32603
+
+
+def _raise_on_id(handle, bad_id):
+    def wrapped(request):
+        if isinstance(request, dict) and request.get("id") == bad_id:
+            raise IndexError("handler bug")
+        return handle(request)
+
+    return wrapped
