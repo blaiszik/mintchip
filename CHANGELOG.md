@@ -4,6 +4,17 @@ All notable changes to `mintchip` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once 1.0 is reached.
 
+## [0.2.4] - 2026-11-28
+
+### Fixed
+- **`mintchip diff` correctness:** A change from a base of `0` now classifies by delta sign (`pct_defined=False`, JSON `null`) and counts toward `--fail-on-regression` instead of reporting "unchanged". Benchmarks present in `BASE` but missing from `HEAD` now fail the regression gate unless `--allow-missing` is passed. `diff_benchmarks()` accepts either file paths or raw text.
+- **Fail-loud `mintchip table`:** A column key absent from every row now raises a clear error with a did-you-mean suggestion instead of rendering a blank column of `—`. Unmatched `--highlight` / `--baseline` names warn, and `[estimate, lo, hi]` triples are inferred as `ci` rather than a sparkline headlined by the upper bound.
+- **MCP server robustness:** Warnings now appear in `content` text (not only `structuredContent`), stdio uses UTF-8 cleanly on non-UTF-8 hosts, and per-request exceptions no longer terminate the MCP session.
+
+### Changed
+- **Clearer `share` text & chip styling:** `share` names its parts in default text output (`code 62·docs 28·tests 10%`; `--compact` keeps numbers only), `ci` joins its zero tick to the interval with a subtle axis, `spark` target bands render as a tinted region, highlighted table rows keep glyph shapes unbolded, low heat-ramp values remain visible, and gallery terminal SVGs draw Braille dots as circles.
+- **Docs & gallery:** Verified Claude Code plugin install commands, generated and tested the README Python session block, and regenerated the live gallery.
+
 ## [0.2.3] - 2026-11-28
 
 ### Added

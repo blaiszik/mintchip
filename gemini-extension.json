@@ -1,12 +1,15 @@
 {
   "name": "mintchip",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Zero-dependency word-sized graphics (sparklines, confidence intervals, deltas, pass/fail strips, shared-scale tables, SWE tool ingestors, and CI benchmark diffs) with native stdio MCP server.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
     "mintchip": {
       "command": "uvx",
-      "args": ["mintchip", "mcp"]
+      "args": [
+        "mintchip",
+        "mcp"
+      ]
     }
   }
 }

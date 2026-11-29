@@ -92,8 +92,7 @@ uv tool install mintchip            # isolated global CLI (recommended)
 
 mintchip skill --install --global   # auto-detects Claude Code, Codex, Cursor, Gemini, Copilot, Antigravity
 mintchip mcp --install              # registers the zero-dep `uvx mintchip mcp` stdio server
-# or install via plugin / extension / skills CLI:
-npx skills add blaiszik/mintchip
+# or install via plugin / extension:
 claude plugin install mintchip --marketplace https://github.com/blaiszik/mintchip.git
 # or inside Claude Code: /plugin marketplace add blaiszik/mintchip, then /plugin install mintchip@mintchip
 gemini extensions install https://github.com/blaiszik/mintchip
@@ -258,8 +257,7 @@ sentence, in a table beside its siblings, and at its edge cases, with the warnin
   and [`GEMINI.md`](https://github.com/blaiszik/mintchip/blob/main/GEMINI.md).
 - **Agent skills:** `mintchip skill --install --global` installs the skill for Claude Code, Codex,
   Cursor, Gemini CLI, GitHub Copilot, and Antigravity (auto-detected), or `--target agents-md` /
-  `--target claude-md` to upsert a marked block into `AGENTS.md` / `CLAUDE.md`. You can also
-  install via `npx skills add blaiszik/mintchip`.
+  `--target claude-md` to upsert a marked block into `AGENTS.md` / `CLAUDE.md`.
 - `mintchip guide` prints a cheat-sheet of under 6,000 characters: when a chip helps (and when to
   leave plain numbers alone), the table above, the token grammar, and the core commands with real
   output. It is written for a system prompt.
