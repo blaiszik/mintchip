@@ -24,7 +24,7 @@ const { bundle } = require("@remotion/bundler");
 const { selectComposition, renderFrames, openBrowser } = require("@remotion/renderer");
 
 const outDir = process.argv[2] || "/tmp/mintchip_remotion_opener";
-const concurrency = Number(process.argv[3] || "4");
+const concurrency = Number(process.argv[3] || "2");
 const bundleDir = process.argv[4] || "/tmp/mintchip_remotion_bundle";
 
 const entryPoint = path.join(here, "src", "index.ts");

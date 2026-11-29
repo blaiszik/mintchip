@@ -1,19 +1,22 @@
 """Generate real mintchip assets (src/assets.json) for the README hero demo GIF.
 
-Every chip, table, ANSI sequence, Markdown table, HTML fragment, CSS rule, and
-stderr distortion warning is produced directly by mintchip with zero mocked output.
+Every command typed on screen is stored here as an argv list, run against the input files
+written below, and shown verbatim: its stdout, stderr and exit code go into assets.json
+untouched. Chips that appear outside a transcript (the distortion close-up, the end card) come
+from the same Python API. All data is synthetic.
 
-Run with mintchip's virtualenv:
-    /Users/blaiszik/Desktop/git/mintchip/.venv/bin/python make_assets.py
+Run with the code you want to show first on the path, e.g. from this directory:
+    PYTHONPATH=../../src ../../.venv/bin/python make_assets.py
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
-import time
+import tempfile
 from pathlib import Path
 
 import mintchip as mc
@@ -21,39 +24,19 @@ import mintchip as mc
 HERE = Path(__file__).resolve().parent
 SRC_DIR = HERE / "src"
 
-CI_RUNS = [
-    "pass",
-    "pass",
-    "pass",
-    "pass",
-    "fail",
-    "pass",
-    "pass",
-    "pass",
-    "pass",
-    "pass",
-    "fail",
-    "fail",
+# fmt: off
+CI_RUNS = ["pass", "pass", "pass", "pass", "fail", "pass",
+           "pass", "pass", "pass", "pass", "fail", "fail"]
+DIST_SAMPLES = [146, 147, 148, 148, 149, 149, 150, 150, 151,
+                151, 151, 152, 152, 153, 154, 155, 156, 240]
+BENCH = [  # input, main ms, new ms, change % (estimate, low, high)
+    ("small.json", 1.92, 1.41, (-27, -30, -24)),
+    ("medium.json", 18.4, 12.9, (-30, -33, -27)),
+    ("large.json", 212, 151, (-29, -31, -27)),
+    ("nested.json", 44.0, 46.1, (5, 2, 8)),
+    ("unicode.json", 31.2, 22.8, (-27, -30, -24)),
 ]
-DIST_SAMPLES = [
-    146, 147, 148, 148, 149, 149, 150, 150, 151,
-    151, 151, 152, 152, 153, 154, 155, 156, 240,
-]
-
-BENCH_ROWS = [
-    {"input": "small.json", "main": 1.92, "new": 1.41, "change": (-27, -30, -24)},
-    {"input": "medium.json", "main": 18.4, "new": 12.9, "change": (-30, -33, -27)},
-    {"input": "large.json", "main": 212.0, "new": 151.0, "change": (-29, -31, -27)},
-    {"input": "nested.json", "main": 44.0, "new": 46.1, "change": (5, 2, 8)},
-    {"input": "unicode.json", "main": 31.2, "new": 22.8, "change": (-27, -30, -24)},
-]
-
-BENCH_COLUMNS = {
-    "input": "text",
-    "main": {"chip": "num", "header": "main", "unit": "ms"},
-    "new": {"chip": "num", "header": "new", "unit": "ms"},
-    "change": {"chip": "ci", "header": "change, 95% CI", "unit": "%", "level": 0.95},
-}
+# fmt: on
 
 BEFORE_TEXT = (
     "I ran CI and benchmarked the new parser against main (18 runs each). "
@@ -68,27 +51,48 @@ BEFORE_TEXT = (
     "Peak memory fell from 84 MB to 61 MB."
 )
 
-PROSE_TEMPLATE = (
-    "CI on main is {ci_strip}. The new parser is ~28% faster on 4 of 5 inputs "
-    "and 5% slower on nested.json. On large.json runs took {dist_chip}; "
-    "peak memory fell {mem_delta}."
-)
-
-DIRECTIVES = (
+REPORT_TXT = (
     "CI on main is {{strip " + " ".join(CI_RUNS) + "}}. "
     "The new parser is ~28% faster on 4 of 5 inputs and 5% slower on nested.json. "
     "On large.json runs took {{dist " + " ".join(str(x) for x in DIST_SAMPLES) + " unit=ms}}; "
-    "peak memory fell {{delta 84 61 unit=MB higher_is_better=false}}."
+    "peak memory fell {{delta 84 61 unit=MB higher_is_better=false}}.\n"
 )
 
+BENCH_JSON = (
+    "[\n"
+    + ",\n".join(
+        json.dumps(
+            {
+                "input": name,
+                "main": {"value": main, "unit": "ms"},
+                "new": {"value": new, "unit": "ms"},
+                "change": {"estimate": est, "interval": [lo, hi], "unit": "%", "level": 0.95},
+            },
+            ensure_ascii=False,
+        )
+        for name, main, new, (est, lo, hi) in BENCH
+    )
+    + "\n]\n"
+)
+
+TABLE_ARGS = [
+    "bench.json", "--col", "input", "--col", "main:num", "--col", "new:num",
+    "--col", "change:ci:change, 95% CI",
+]  # fmt: skip
+
+# Each command is typed on screen exactly as shlex.join(argv) shows it.
+COMMANDS = {
+    "render_ansi": ["mintchip", "render", "report.txt", "--compact", "--format", "ansi"],
+    "table_ansi": ["mintchip", "table", *TABLE_ARGS, "--format", "ansi"],
+    "table_md": ["mintchip", "table", *TABLE_ARGS, "--format", "md"],
+    "render_html": ["mintchip", "render", "report.txt", "--compact", "--format", "html",
+                    "--fragment"],
+    "table_html": ["mintchip", "table", *TABLE_ARGS, "--format", "html", "--fragment"],
+    "render_strict": ["mintchip", "render", "report.txt", "--compact", "--strict"],
+}  # fmt: skip
+
 ANSI_RE = re.compile(r"\x1b\[([0-9;]*)m")
-ANSI_COLOR_MAP = {
-    "31": "red",
-    "32": "green",
-    "33": "amber",
-    "34": "blue",
-    "36": "cyan",
-}
+ANSI_COLOR_MAP = {"31": "red", "32": "green", "33": "amber", "34": "blue", "36": "cyan"}
 
 
 def parse_ansi(text: str) -> list[dict[str, object]]:
@@ -103,13 +107,22 @@ def parse_ansi(text: str) -> list[dict[str, object]]:
         if m.start() > pos:
             spans.append({"t": text[pos : m.start()], "c": color, "dim": dim, "b": bold})
         codes = [c for c in m.group(1).split(";") if c] or ["0"]
-        for code in codes:
+        it = iter(codes)
+        for code in it:
             if code == "0":
                 color, dim, bold = None, False, False
             elif code == "1":
                 bold = True
             elif code == "2":
                 dim = True
+            elif code == "22":
+                dim = bold = False
+            elif code == "39":
+                color = None
+            elif code == "38":  # 24-bit colour: 38;2;r;g;b
+                if next(it, None) == "2":
+                    r, g, b = (int(next(it, "0")) for _ in range(3))
+                    color = f"#{r:02X}{g:02X}{b:02X}"
             elif code in ANSI_COLOR_MAP:
                 color = ANSI_COLOR_MAP[code]
         pos = m.end()
@@ -119,131 +132,92 @@ def parse_ansi(text: str) -> list[dict[str, object]]:
     return spans
 
 
-def main() -> None:
-    t0 = time.perf_counter()
-    ci_strip = mc.strip(CI_RUNS)
-    dist_chip = mc.dist(DIST_SAMPLES, unit="ms")
-    mem_delta = mc.delta(84, 61, unit="MB", higher_is_better=False)
-    bench_table = mc.table(BENCH_ROWS, BENCH_COLUMNS)
-    ci_demo = mc.ci(-29, (-31, -27), unit="%", level=0.95)
-    render_ms = round((time.perf_counter() - t0) * 1000, 1)
-
-    prose_ansi = mc.format_prose(
-        PROSE_TEMPLATE,
-        format="text",
-        compact=True,
-        color=True,
-        ci_strip=ci_strip,
-        dist_chip=dist_chip,
-        mem_delta=mem_delta,
-    )
-    prose_text = mc.format_prose(
-        PROSE_TEMPLATE,
-        format="text",
-        compact=True,
-        color=False,
-        ci_strip=ci_strip,
-        dist_chip=dist_chip,
-        mem_delta=mem_delta,
-    )
-    prose_md = mc.format_prose(
-        PROSE_TEMPLATE,
-        format="markdown",
-        compact=True,
-        ci_strip=ci_strip,
-        dist_chip=dist_chip,
-        mem_delta=mem_delta,
-    )
-    # Default theme="auto" emits currentColor SVGs so light and dark themes adapt automatically.
-    prose_html = mc.format_prose(
-        PROSE_TEMPLATE,
-        format="html",
-        compact=True,
-        theme="auto",
-        ci_strip=ci_strip,
-        dist_chip=dist_chip,
-        mem_delta=mem_delta,
-    )
-
-    table_ansi = bench_table.text(color=True)
-    table_text = bench_table.text(color=False)
-    table_md = bench_table.markdown()
-    table_html = bench_table.html(theme="auto")
-
-    # Capture real CLI stderr warning verbatim from `mintchip render`
-    cli_proc = subprocess.run(
-        [sys.executable, "-m", "mintchip", "render", "--compact", "-"],
-        input=DIRECTIVES,
+def run(name: str, cwd: Path) -> dict[str, object]:
+    """Run one on-screen command in ``cwd`` and keep its streams verbatim."""
+    argv = COMMANDS[name]
+    proc = subprocess.run(
+        [sys.executable, "-m", "mintchip", *argv[1:]],
+        cwd=cwd,
         capture_output=True,
         text=True,
-        check=True,
+        encoding="utf-8",
+        check=False,  # exit codes are asserted per command in main()
     )
-    stderr_warning = cli_proc.stderr.strip()
-    assert "beyond 3×IQR clipped" in stderr_warning, f"Unexpected stderr: {stderr_warning!r}"
-
-    # Verify the aligned zero-line column index in the rendered forest plot table
-    table_lines_plain = table_text.splitlines()
-    zero_cols = {
-        line.index("│") for line in table_lines_plain if "│" in line
+    return {
+        "cmd": shlex.join(argv),
+        "stdout": proc.stdout.rstrip("\n"),
+        "stderr": proc.stderr.rstrip("\n"),
+        "exit": proc.returncode,
     }
-    assert len(zero_cols) == 1, f"Expected single aligned zero column, got {zero_cols}"
-    zero_col = next(iter(zero_cols))
 
-    # End-card showcase chips (real currentColor SVGs)
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="mintchip_opener_") as tmp:
+        cwd = Path(tmp)
+        (cwd / "report.txt").write_text(REPORT_TXT, encoding="utf-8")
+        (cwd / "bench.json").write_text(BENCH_JSON, encoding="utf-8")
+        out = {name: run(name, cwd) for name in COMMANDS}
+
+    for name, res in out.items():
+        expected_exit = 1 if name == "render_strict" else 0
+        assert res["exit"] == expected_exit, (name, res)
+    warning = out["render_strict"]["stderr"]
+    assert "beyond 3×IQR clipped" in warning, f"Unexpected stderr: {warning!r}"
+    assert out["render_ansi"]["stderr"] == warning, "the strict run must name the same warning"
+
+    table_plain = ANSI_RE.sub("", str(out["table_ansi"]["stdout"]))
+    zero_cols = {line.index("│") for line in table_plain.splitlines() if "│" in line}
+    assert len(zero_cols) == 1, f"Expected one aligned zero column, got {zero_cols}"
+
+    dist_chip = mc.dist(DIST_SAMPLES, unit="ms")
+    assert dist_chip.warnings and dist_chip.warnings[0] in warning
+
     end_chips = [
-        {"kind": "strip", "label": "9/12 pass", "svg": ci_strip.svg(theme="auto")},
-        {"kind": "dist", "label": "med 151.0 ms", "svg": dist_chip.svg(theme="auto")},
-        {"kind": "delta", "label": "84→61 MB", "svg": mem_delta.svg(theme="auto")},
-        {"kind": "ci", "label": "−29% (95% CI)", "svg": ci_demo.svg(theme="auto")},
-    ]
+        ("strip", mc.strip(CI_RUNS)),
+        ("dist", dist_chip),
+        ("ci", mc.ci(-29, (-31, -27), unit="%", level=0.95)),
+        ("spark", mc.spark([1.84, 1.32, 0.96, 0.74, 0.61, 0.52, 0.46, 0.43, 0.42],
+                           band=(0.38, 0.48))),
+    ]  # fmt: skip
 
     numbers_before = len(re.findall(r"[-+−]?\d+(?:\.\d+)?", BEFORE_TEXT))
 
     assets = {
         "before_text": BEFORE_TEXT,
         "numbers_before": numbers_before,
-        "render_ms": render_ms,
+        "chip_count": len(mc.CATALOG),
         "css": mc.css(),
-        "prose": {
-            "text": prose_text,
-            "ansi": prose_ansi,
-            "ansi_spans": parse_ansi(prose_ansi),
-            "md": prose_md,
-            "html": prose_html,
+        "render_ansi": {**out["render_ansi"], "spans": parse_ansi(out["render_ansi"]["stdout"])},
+        "table_ansi": {
+            **out["table_ansi"],
+            "lines": [parse_ansi(line) for line in out["table_ansi"]["stdout"].splitlines()],
         },
-        "table": {
-            "text": table_text,
-            "ansi": table_ansi,
-            "ansi_lines": [parse_ansi(line) for line in table_ansi.splitlines()],
-            "plain_lines": table_lines_plain,
-            "zero_col": zero_col,
-            "md": table_md,
-            "md_lines": table_md.splitlines(),
-            "html": table_html,
-        },
+        "table_md": {**out["table_md"], "lines": out["table_md"]["stdout"].splitlines()},
+        "render_html": out["render_html"],
+        "table_html": out["table_html"],
+        "render_strict": out["render_strict"],
         "distortion": {
             "dist_compact_text": dist_chip.text(compact=True),
-            "dist_full_text": dist_chip.text(compact=False),
             "dist_svg": dist_chip.svg(theme="auto"),
-            "dist_html": dist_chip.html(theme="auto"),
-            "stderr_warning": stderr_warning,
-            "warnings": list(dist_chip.warnings),
+            "warning": dist_chip.warnings[0],
         },
-        "end_chips": end_chips,
+        "end_chips": [{"kind": kind, "html": chip.html()} for kind, chip in end_chips],
     }
 
     SRC_DIR.mkdir(parents=True, exist_ok=True)
     out_path = SRC_DIR / "assets.json"
     out_path.write_text(json.dumps(assets, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(f"Wrote {out_path} ({out_path.stat().st_size / 1024:.1f} KB, render_ms={render_ms})")
-    print(f"numbers_before={numbers_before}, zero_col={zero_col}")
-    print("\n--- PROSE TEXT ---")
-    print(prose_text)
-    print("\n--- TABLE TEXT ---")
-    print(table_text)
-    print("\n--- STDERR WARNING ---")
-    print(stderr_warning)
+    print(f"Wrote {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
+    print(f"mintchip {mc.__version__} from {Path(mc.__file__).parent}")
+    print(f"numbers_before={numbers_before}, chip_count={assets['chip_count']}")
+    for name, res in out.items():
+        if name.endswith("html"):
+            continue
+        print(f"\n$ {res['cmd']}   # exit {res['exit']}")
+        print(ANSI_RE.sub("", str(res["stdout"])))
+        if res["stderr"]:
+            print(f"[stderr] {res['stderr']}")
 
 
 if __name__ == "__main__":

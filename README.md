@@ -2,9 +2,20 @@
 
 **Word-sized graphics for the numbers in an agent's report — zero dependencies.**
 
-[Install](#install) · [Commands](#three-commands) · [SWE Pipes & Terminal Matrix](#swe-pipes-ci-benchmark-diffs--24-bit-terminal-matrix) · [18 Chips](#pick-a-chip-by-what-you-have) · [MCP & Agents](#for-agents) · [Python & Notebooks](#python) · [Live Gallery](https://blaiszik.github.io/mintchip/)
+![One command, every surface: an agent's wall of numbers becomes inline chips and a shared-scale table in the terminal, Markdown and HTML, and a clipped outlier is marked in the chip and named on stderr](https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/opener.gif)
 
-![One command, every surface: coding-agent numbers turned into inline chips, a shared-scale forest plot, and light/dark HTML](https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/opener.gif)
+<!-- BEGIN mintchip:showcase -->
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/catalog_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/catalog_light.svg"><img alt="The 18 mintchip chips at 1×, each under its name" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/catalog_light.svg" width="100%"></picture>
+</p>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/pairs/tests_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/pairs/tests_light.svg"><img alt="A test run, rendered as HTML" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/pairs/tests_light.svg" width="49%"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/pairs/experiment_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/pairs/experiment_light.svg"><img alt="An experiment summary, rendered as HTML" src="https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/pairs/experiment_light.svg" width="49%"></picture>
+</p>
+<p align="center"><sub>All 18 chips at 1×, then a test run and an experiment summary rendered as HTML: chips inside the sentence, one shared scale down each table column.</sub></p>
+<!-- END mintchip:showcase -->
+
+[Install](#install) · [Commands](#three-commands) · [SWE Pipes & Terminal Matrix](#swe-pipes-ci-benchmark-diffs--24-bit-terminal-matrix) · [18 Chips](#pick-a-chip-by-what-you-have) · [MCP & Agents](#for-agents) · [Python & Notebooks](#python) · [Live Gallery](https://blaiszik.github.io/mintchip/)
 
 **Why word-sized graphics?** Coding agents, terminal logs, and pull requests report numbers in
 text-first surfaces where full chart images are slow, noisy, or unsupported — leaving readers to

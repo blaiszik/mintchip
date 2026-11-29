@@ -1056,6 +1056,7 @@ def picture_html(
     *,
     inline: bool = False,
     absolute: bool = True,
+    width: str | None = None,
 ) -> str:
     """Theme-aware ``<picture>`` using static light/dark SVGs.
 
@@ -1066,19 +1067,20 @@ def picture_html(
     light_url = f"{RAW_BASE}/{light_rel}" if absolute else light_rel
     dark_url = f"{RAW_BASE}/{dark_rel}" if absolute else dark_rel
     esc_alt = html.escape(alt, quote=True)
+    size = f' width="{width}"' if width else ""
     if inline:
         return (
             "<picture>"
             f'<source media="(prefers-color-scheme: dark)" srcset="{dark_url}">'
             f'<source media="(prefers-color-scheme: light)" srcset="{light_url}">'
-            f'<img alt="{esc_alt}" src="{light_url}">'
+            f'<img alt="{esc_alt}" src="{light_url}"{size}>'
             "</picture>"
         )
     return (
         "<picture>\n"
         f'  <source media="(prefers-color-scheme: dark)" srcset="{dark_url}">\n'
         f'  <source media="(prefers-color-scheme: light)" srcset="{light_url}">\n'
-        f'  <img alt="{esc_alt}" src="{light_url}">\n'
+        f'  <img alt="{esc_alt}" src="{light_url}"{size}>\n'
         "</picture>"
     )
 
@@ -1308,6 +1310,38 @@ def chip_card(kind: str, *, theme: str = "auto") -> str:
     return sheet.svg(f"mintchip {kind} in a sentence and in a table", theme=theme)
 
 
+def catalog_image(*, theme: str, cols: int = 3) -> str:
+    """Every chip's example at 1×, ``cols`` to a row in catalogue order, each under its name."""
+    cells = []
+    for entry in mc.CATALOG:
+        value, svg = "", ""
+        for t in tokens(mc.REGISTRY[entry["name"]].example_chip().html()):
+            if t[0] == "text" and "mc-v" in t[2]:
+                value = t[1]
+            elif t[0] == "svg":
+                svg = t[1]
+        cells.append((entry["name"], value, svg, Sheet()._seg_width(("chip", value, svg))))
+    label = 0.8 * FS
+    widths = [
+        max(max(w, text_width(k, label)) for k, _, _, w in cells[j::cols]) for j in range(cols)
+    ]
+    gutter = 2.5 * FS
+    xs = [sum(widths[:j]) + gutter * j for j in range(cols)]
+    row_h = 1.25 * label + 1.4 * FS + 0.9 * FS
+    sheet = Sheet()
+    for i, (kind, value, svg, _) in enumerate(cells):
+        x, top = xs[i % cols], (i // cols) * row_h
+        sheet.text(kind, x, top + ASCENT * label, cls="m", size=label)
+        base = top + 1.25 * label + ASCENT * FS
+        sheet.text(value, x, base)
+        if svg:
+            markup, _ = nest(svg, x + text_width(value) + text_width(" "), base + 0.15 * FS - FS)
+            sheet.parts.append(markup)
+    sheet.y = -(-len(cells) // cols) * row_h - 0.9 * FS + 2
+    sheet.width = xs[-1] + widths[-1]
+    return sheet.svg(f"The {len(cells)} mintchip chips at 1×, each under its name", theme=theme)
+
+
 def slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
 
@@ -1368,8 +1402,35 @@ def _session_line(console: code.InteractiveConsole, line: str) -> list[str]:
 # ================================================================================================
 
 
+def showcase_markdown() -> str:
+    """The gallery under the opener GIF: every chip, then two reports rendered as HTML."""
+    n = len(mc.CATALOG)
+
+    def pic(stem: str, alt: str, width: str) -> str:
+        return "  " + picture_html(
+            f"gallery/output/{stem}_light.svg", f"gallery/output/{stem}_dark.svg", alt,
+            inline=True, width=width,
+        )  # fmt: skip
+
+    reports = [PAIRS[s]["title"] for s in ("tests", "experiment")]
+    return "\n".join([
+        '<p align="center">',
+        pic("catalog", f"The {n} mintchip chips at 1×, each under its name", "100%"),
+        "</p>",
+        '<p align="center">',
+        pic("pairs/tests", f"{reports[0]}, rendered as HTML", "49%"),
+        pic("pairs/experiment", f"{reports[1]}, rendered as HTML", "49%"),
+        "</p>",
+        (
+            f'<p align="center"><sub>All {n} chips at 1×, then {reports[0].lower()} and '
+            f"{reports[1].lower()} rendered as HTML: chips inside the sentence, one shared scale "
+            "down each table column.</sub></p>"
+        ),
+    ])  # fmt: skip
+
+
 def readme_blocks() -> dict[str, str]:
-    blocks: dict[str, str] = {}
+    blocks: dict[str, str] = {"showcase": showcase_markdown()}
     blocks["hero"] = pair_markdown(
         "experiment",
         f"{RAW_BASE}/gallery/output/pairs/experiment_light.svg",
@@ -1838,6 +1899,8 @@ def outputs() -> dict[Path, str]:
         files[OUT / "pairs" / f"{s}_dark.svg"] = pair_image(s, theme="dark")
     files[OUT / "terminal" / "matrix_table_light.svg"] = matrix_terminal_image(theme="light")
     files[OUT / "terminal" / "matrix_table_dark.svg"] = matrix_terminal_image(theme="dark")
+    files[OUT / "catalog_light.svg"] = catalog_image(theme="light")
+    files[OUT / "catalog_dark.svg"] = catalog_image(theme="dark")
     for kind in kinds():
         c = mc.REGISTRY[kind].example_chip()
         if has_svg(kind):

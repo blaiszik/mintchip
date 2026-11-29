@@ -85,7 +85,7 @@ def test_standalone_chips_adapt_to_light_and_dark(outputs: dict) -> None:
 def test_composed_images_show_chips_at_their_real_size(outputs: dict) -> None:
     g = gallery()
     for path, content in outputs.items():
-        if path.parent.name not in ("pairs", "cards"):
+        if path.parent.name not in ("pairs", "cards") and not path.name.startswith("catalog"):
             continue
         root = ET.fromstring(content)
         assert root.get("font-size") == f"{g.FS:g}"

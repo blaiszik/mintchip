@@ -1,7 +1,7 @@
 """Build crisp, high-DPI, zero-grain README demo GIF for mintchip.
 
 Pipeline:
-1. Render ``MintchipOpener`` from ``src/index.ts`` at native ``1280x720`` (15 fps, 270 frames)
+1. Render ``MintchipOpener`` from ``src/index.ts`` at native ``1280x720`` (15 fps)
    using lossless PNG frames so text and inline ``currentColor`` SVGs never suffer JPEG
    mosquito noise or fractional CSS scaling.
 2. Deduplicate static hold frames (combining consecutive near-identical frames' durations)
@@ -62,8 +62,8 @@ def png_sequence_to_gif(
     width: int | None = None,
     height: int | None = None,
     static_mad_threshold: float = 0.005,
-    hold_end_ms: int = 2800,
-) -> tuple[int, int, float]:
+    hold_end_ms: int = 0,
+) -> tuple[int, int, float, int]:
     """Encode a lossless PNG frame sequence into a crisp, deduplicated looping GIF."""
     paths = sorted(seq_dir.glob("*.png"), key=_frame_sort_key)
     if not paths:
@@ -91,6 +91,11 @@ def png_sequence_to_gif(
 
     if durations:
         durations[-1] = max(durations[-1], hold_end_ms)
+    # GIF delays are whole centiseconds; round the running total, not each frame, so the
+    # loop plays at the composition's own timing instead of drifting short.
+    ends = np.cumsum(durations)
+    cs = np.round(ends / 10.0).astype(int) * 10
+    durations = [int(d) for d in np.diff(np.concatenate(([0], cs)))]
 
     # Per-frame 256-color FASTOCTREE with zero dithering preserves razor-sharp text
     # anti-aliasing, flat #0B1020 studio backdrops, and clean light/dark HTML cards.
@@ -109,7 +114,7 @@ def png_sequence_to_gif(
         optimize=True,
     )
     size_kb = gif_path.stat().st_size / 1024.0
-    return len(paths), len(quantized), size_kb
+    return len(paths), len(quantized), size_kb, sum(durations)
 
 
 def main() -> int:
@@ -120,7 +125,13 @@ def main() -> int:
     parser.add_argument("--width", type=int, default=1280, help="Output GIF width (default: native 1280).")
     parser.add_argument("--height", type=int, default=720, help="Output GIF height (default: native 720).")
     parser.add_argument("--fps", type=int, default=15, help="Source sequence FPS (default: 15).")
-    parser.add_argument("--concurrency", type=int, default=4, help="Remotion render concurrency.")
+    parser.add_argument("--concurrency", type=int, default=2, help="Remotion render concurrency.")
+    parser.add_argument(
+        "--hold-end-ms",
+        type=int,
+        default=0,
+        help="Minimum duration of the last frame (default 0: keep the composition's own hold).",
+    )
     args = parser.parse_args()
 
     tmp_ctx = (
@@ -137,15 +148,18 @@ def main() -> int:
         else:
             parser.error("Pass --render or --frames-dir.")
 
-        raw, kept, kb = png_sequence_to_gif(
+        raw, kept, kb, total_ms = png_sequence_to_gif(
             frames_dir,
             args.out,
             fps=args.fps,
             width=args.width,
             height=args.height,
-            hold_end_ms=2800,
+            hold_end_ms=args.hold_end_ms,
         )
-        print(f"{args.out.name} ({args.width}x{args.height}): {raw} -> {kept} deduped frames, {kb:.1f} KB")
+        print(
+            f"{args.out.name} ({args.width}x{args.height}): {raw} -> {kept} deduped frames, "
+            f"{kb:.1f} KB, {total_ms / 1000:.2f} s"
+        )
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()
