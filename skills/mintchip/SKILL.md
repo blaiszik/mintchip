@@ -12,7 +12,7 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
 - Give numbers with shape a chip (trend, interval, before/after, pass/fail, share) after the
   words they support.
 - A number with no shape is just a number: write 0.82. One chip per sentence is normal;
-  two is the ceiling. Three or more comparable values make a table (`mintchip table`).
+  two is the ceiling. 3+ comparable rows make a table (`mintchip table`).
 - Skip routine code edits, bug fixes, stack traces, and 1–3 bare scalars.
 - Use `mintchip` for inline chips & terminal/PR tables; reach for `mintfig` for
   multi-panel plots, 2D relationships, publication plates, or Matplotlib auditing.
@@ -28,7 +28,7 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
 | A reading with a normal range | `{{gauge 7.38 7.35:7.45}}` | `7.38 (normal 7.35 to 7.45) [···├●───┤··]` |
 | A before and an after value | `{{delta 0.74 0.82 higher_is_better=true}}` | `0.74→0.82 (+0.08) [··○────●··]` |
 | A pass/warn/fail/skip result per item | `{{strip true true true warn true false true null}}` | `5/8 pass (1 fail, 1 warn, 1 skip) ███▄█×█·` |
-| Parts of a whole | `{{share code=62 docs=28 tests=10}}` | `62·28·10% ██████▏███▏█` |
+| Parts of a whole | `{{share code=62 docs=28 tests=10}}` | `code 62·docs 28·tests 10% ██████▏███▏█` |
 | A count out of a total, or a probability | `{{ratio 3 10}}` | `3/10 ●●●○○○○○○○` |
 | Durations of phases | `{{timeline fetch=1.2 solve=4.8 write=1.5}}` | `7.5 s (solve 64%) ██▏██████▏██` |
 | A position in a ranked field | `{{rank 2 18}}` | `#2/18 [········●·]` |
@@ -40,8 +40,8 @@ Markdown or HTML. The number comes first, so the sentence reads even without the
 | Pass, fail & skip counts | `{{status 142 4 2}}` | `142/148 pass (4 fail, 2 skip) ███████▓░` |
 | Three or more of the same thing | `mintchip table` (below) | |
 
-Glyphs: spark shows its latest value; strip `█` pass, `▄` warn, `×` fail, `·` skip; ci `●`
-excludes reference `│`, `○` crosses it.
+Glyphs: spark shows its last value; strip `█` pass, `▄` warn, `×` fail, `·` skip; ci `●`
+excludes reference `│`, `○` crosses it; delta `○` before, `●` after.
 
 ## One grammar for commands and directives
 `mintchip spark 1.84 0.96 0.42 --band 0.38:0.48` == `{{spark 1.84 0.96 0.42 band=0.38:0.48}}`.
@@ -84,7 +84,7 @@ warmup     75% ██████··  +0.01 [·├┼○┤······]  0.70 
 baseline   74% █████▉··   —                   0.78 █▆▃
 ```
 Rows: JSON, JSONL, CSV or TSV from a file or stdin (`-`). `--col KEY[:KIND[:HEADER]]` (inferred
-if omitted); `ci` cells take `[est, lo, hi]`; columns share scales. `--set KEY.OPTION=VALUE`,
+if omitted; `[est, lo, hi]` cells → `ci`); columns share scales. `--set KEY.OPTION=VALUE`,
 `--sort KEY` (`--asc`/`--desc`), `--limit N`, `--highlight ROW`, `--baseline ROW`.
 
 ## 4. SWE tool outputs & benchmark diffs

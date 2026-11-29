@@ -13,8 +13,10 @@ import csv
 import html as _html
 import json
 import math
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import mintchip as mc
@@ -65,6 +67,10 @@ _HIGHER_HINTS = (
 
 @dataclass(frozen=True)
 class DiffRow:
+    """One matched benchmark. With a base of 0 and a nonzero delta the percent change is
+    undefined: ``pct_change`` and ``regression_pct`` are then ``±inf`` by the delta's sign
+    (``pct_defined`` is False), so the row still counts as improved or regressed."""
+
     name: str
     base: float
     head: float
@@ -74,6 +80,10 @@ class DiffRow:
     unit: str | None
     ci: tuple[float, float] | None
     higher_is_better: bool
+
+    @property
+    def pct_defined(self) -> bool:
+        return math.isfinite(self.pct_change)
 
 
 @dataclass(frozen=True)
@@ -85,6 +95,8 @@ class DiffResult:
     fail_threshold: float | None
     failed: bool
     warnings: tuple[str, ...]
+    missing: tuple[str, ...] = ()  # benchmarks in BASE but not in HEAD
+    missing_failed: bool = False  # the gate failed because of ``missing``
 
 
 _LOWER_HINTS = ("time", "latency", "dur", "ms", "sec", "mem", "err", "loss")
@@ -397,8 +409,48 @@ def _scale_pair(
 
 
 def _format_pct(pct: float) -> str:
+    if not math.isfinite(pct):
+        return "% undefined, base 0"
     sign = "+" if pct > 0 else ("-" if pct < 0 else "")
     return f"{sign}{abs(pct):.1f}%"
+
+
+def _json_pct(pct: float) -> float | None:
+    """A percent for JSON output: None when it is undefined (a base of 0)."""
+    return round(pct, 4) if math.isfinite(pct) else None
+
+
+def _entries(value: Any, side: str) -> Sequence[BenchEntry]:
+    """``value`` as benchmark entries: a sequence of :class:`BenchEntry`, a path to a
+    benchmark file, or the benchmark text itself."""
+    if isinstance(value, os.PathLike):
+        path = Path(value)
+        if not path.is_file():
+            raise ChipError(
+                f"mintchip.diff_benchmarks: {side} file not found: {str(path)!r}.",
+                fix_hint="Pass an existing benchmark file, its text, or a list of BenchEntry.",
+            )
+        return load_benchmark_entries(path.read_text(encoding="utf-8"), source=str(path))
+    if isinstance(value, str):
+        one_line = "\n" not in value and not value.lstrip().startswith(("{", "["))
+        if one_line and len(value) < 4096:
+            path = Path(value)
+            if path.is_file():
+                return load_benchmark_entries(path.read_text(encoding="utf-8"), source=value)
+            if "," not in value:
+                raise ChipError(
+                    f"mintchip.diff_benchmarks: {side} file not found: {value!r}.",
+                    fix_hint="Pass an existing benchmark file, its text, or a list of BenchEntry.",
+                )
+        return load_benchmark_entries(value, source=f"<{side}>")
+    items = list(value)
+    if not all(isinstance(e, BenchEntry) for e in items):
+        raise ChipError(
+            f"mintchip.diff_benchmarks: {side} must be a file path, benchmark text, or a list "
+            "of BenchEntry.",
+            fix_hint='Pass e.g. mc.diff_benchmarks("main.json", "pr.json").',
+        )
+    return items
 
 
 def _within_noise(r: DiffRow) -> bool:
@@ -406,15 +458,23 @@ def _within_noise(r: DiffRow) -> bool:
 
 
 def diff_benchmarks(
-    base_entries: Sequence[BenchEntry],
-    head_entries: Sequence[BenchEntry],
+    base_entries: Sequence[BenchEntry] | str | os.PathLike[str],
+    head_entries: Sequence[BenchEntry] | str | os.PathLike[str],
     *,
     higher_is_better: bool | None = None,
     fail_on_regression: float | None = None,
     title: str | None = None,
     ci_gate: bool = True,
+    allow_missing: bool = False,
 ) -> DiffResult:
-    """Compare two benchmark runs and produce a shared-scale table + takeaway."""
+    """Compare two benchmark runs and produce a shared-scale table + takeaway.
+
+    Each side is a file path, the benchmark text itself, or a list of ``BenchEntry``. With
+    ``fail_on_regression`` set, a benchmark in BASE that is missing from HEAD fails the gate
+    unless ``allow_missing`` is True, and a change from a base of 0 (percent undefined)
+    counts by the sign of its delta."""
+    base_entries = _entries(base_entries, "base")
+    head_entries = _entries(head_entries, "head")
     head_map = {e.name: e for e in head_entries}
     matched: list[tuple[BenchEntry, BenchEntry]] = [
         (b, head_map[b.name]) for b in base_entries if b.name in head_map
@@ -446,7 +506,10 @@ def diff_benchmarks(
         bv = b.value * scale_b
         hv = h.value * scale_h
         dv = hv - bv
-        pct = (dv / abs(bv) * 100.0) if bv != 0 else 0.0
+        if bv != 0:
+            pct = dv / abs(bv) * 100.0
+        else:  # percent undefined: classify by the sign of the delta
+            pct = math.copysign(math.inf, dv) if dv != 0 else 0.0
         reg_pct = -pct if hib else pct
         ci_bounds = _diff_ci(b, h, scale_b, scale_h)
         rows.append(
@@ -516,7 +579,15 @@ def diff_benchmarks(
         if fail_on_regression is not None
         else ()
     )
-    failed = bool(regressions_over)
+    missing_failed = bool(missing_in_head) and fail_on_regression is not None and not allow_missing
+    failed = bool(regressions_over) or missing_failed
+    for r in rows:
+        if not r.pct_defined:
+            extra_warnings.append(
+                f"{r.name}: base is 0, so its percent change is undefined; counted as "
+                f"{'an improvement' if r.regression_pct < 0 else 'a regression'} by the sign of "
+                f"its delta ({_fmt.num(r.base)}→{_fmt.num(r.head, unit=r.unit)})."
+            )
 
     parts = [
         (
@@ -536,9 +607,11 @@ def diff_benchmarks(
             f"largest improvement {best.name} ({_format_pct(best.pct_change)}, "
             f"{_fmt.num(best.base)}→{_fmt.num(best.head, unit=best.unit)})"
         )
-    if failed and fail_on_regression is not None:
+    if regressions_over and fail_on_regression is not None:
         names = ", ".join(r.name for r in regressions_over)
         parts.append(f"FAILED >{fail_on_regression:g}% gate ({names})")
+    if missing_failed:
+        parts.append(f"FAILED: missing from HEAD ({', '.join(missing_in_head)})")
 
     takeaway = "; ".join(parts) + "."
     return DiffResult(
@@ -549,7 +622,25 @@ def diff_benchmarks(
         fail_threshold=fail_on_regression,
         failed=failed,
         warnings=(*extra_warnings, *tbl.warnings),
+        missing=tuple(missing_in_head),
+        missing_failed=missing_failed,
     )
+
+
+def _failure_lines(result: DiffResult) -> list[str]:
+    """The stderr lines explaining why a ``--fail-on-regression`` gate failed."""
+    lines = []
+    if result.regressions:
+        names = ", ".join(f"{r.name} ({_format_pct(r.pct_change)})" for r in result.regressions)
+        lines.append(
+            f"mintchip: diff: regression exceeded {result.fail_threshold:g}% threshold: {names}"
+        )
+    if result.missing_failed:
+        lines.append(
+            f"mintchip: diff: {len(result.missing)} benchmark(s) in BASE missing from HEAD: "
+            f"{', '.join(result.missing)} (pass --allow-missing if that is intended)"
+        )
+    return lines
 
 
 def render_diff(
@@ -580,20 +671,21 @@ def render_diff(
                     "base": r.base,
                     "head": r.head,
                     "delta": r.delta,
-                    "pct_change": round(r.pct_change, 4),
-                    "regression_pct": round(r.regression_pct, 4),
+                    "pct_change": _json_pct(r.pct_change),
+                    "regression_pct": _json_pct(r.regression_pct),
                     "unit": r.unit,
                 }
                 for r in result.regressions
             ],
+            "missing": list(result.missing),
             "rows": [
                 {
                     "name": r.name,
                     "base": r.base,
                     "head": r.head,
                     "delta": r.delta,
-                    "pct_change": round(r.pct_change, 4),
-                    "regression_pct": round(r.regression_pct, 4),
+                    "pct_change": _json_pct(r.pct_change),
+                    "regression_pct": _json_pct(r.regression_pct),
                     "unit": r.unit,
                     "ci": list(r.ci) if r.ci is not None else None,
                 }
@@ -666,7 +758,15 @@ def add_diff_parser(sub: Any, formatter_class: Any) -> argparse.ArgumentParser:
         type=float,
         default=None,
         metavar="PCT",
-        help="Exit 1 if any benchmark regresses by more than PCT percent (e.g. 5).",
+        help=(
+            "Exit 1 if any benchmark regresses by more than PCT percent (e.g. 5), or is in\n"
+            "BASE but missing from HEAD."
+        ),
+    )
+    p.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="Do not fail --fail-on-regression when a BASE benchmark is missing from HEAD.",
     )
     p.add_argument(
         "--no-ci-gate",
@@ -717,6 +817,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
             fail_on_regression=args.fail_on_regression,
             title=args.title,
             ci_gate=not args.no_ci_gate,
+            allow_missing=args.allow_missing,
         )
         raw_fmt = "json" if getattr(args, "as_json", False) else args.format
         out = render_diff(
@@ -733,11 +834,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
     warn_code = _warn(res.warnings, args.strict)
     if res.failed:
-        names = ", ".join(
-            f"{r.name} ({_format_pct(r.pct_change)})" for r in res.regressions
-        )
-        _err(
-            f"mintchip: diff: regression exceeded {res.fail_threshold:g}% threshold: {names}"
-        )
+        for line in _failure_lines(res):
+            _err(line)
         return 1
     return warn_code

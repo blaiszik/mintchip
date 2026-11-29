@@ -94,7 +94,8 @@ mintchip skill --install --global   # auto-detects Claude Code, Codex, Cursor, G
 mintchip mcp --install              # registers the zero-dep `uvx mintchip mcp` stdio server
 # or install via plugin / extension / skills CLI:
 npx skills add blaiszik/mintchip
-claude plugin install https://github.com/blaiszik/mintchip --path plugins/claude-code
+claude plugin install mintchip --marketplace https://github.com/blaiszik/mintchip.git
+# or inside Claude Code: /plugin marketplace add blaiszik/mintchip, then /plugin install mintchip@mintchip
 gemini extensions install https://github.com/blaiszik/mintchip
 ```
 
@@ -166,7 +167,7 @@ zero-dependency parsers, including natural aliases (`pytest-benchmark`, `git`, `
 
 ```text
 $ git diff --numstat | mintchip from git-diff
-60·27·13% ██████▏███▏█
+src 60·tests 27·root 13% ██████▏███▏█
 
 $ mintchip from hyperfine bench.json
 Command                 Mean  Distribution
@@ -344,12 +345,27 @@ and `mc.document(title, blocks)` builds a standalone HTML page styled by `mc.css
 Colab, and Marimo**, returning any `Chip` or `Table` renders automatically via `_repr_html_()`.
 <!-- END mintchip:python -->
 
+SWE ingestion and noise-gated benchmark diffing, with `bench.json` from hyperfine and `main.json` /
+`pr.json` from two benchmark runs:
+
+<!-- BEGIN mintchip:python-swe -->
 ```python
-# Terminal 24-bit matrix table, SWE ingestion, and noise-gated benchmark diffing:
-print(tbl.text(matrix=True, color=True, theme="mint_dark"))
-result = mc.ingest("hyperfine", open("bench.json").read())
-diff = mc.diff_benchmarks("main.json", "pr.json", fail_on_regression=5.0)
+>>> import mintchip as mc
+>>> bench = mc.ingest(open("bench.json").read(), fmt="hyperfine")
+>>> print(bench)
+Command                 Mean  Distribution
+                                           11        16
+───────────────────────────────────────────────────────
+mintchip spark ...   11.8 ms  med 11.70 ms [▆█▃▃▃·····]
+mintchip table ...   14.2 ms  med 14.10 ms [····▃█▃▃▃▃]
+mintchip render ...  12.9 ms  med 12.85 ms [·▅▅██▅·▅··]
+>>> diff = mc.diff_benchmarks("main.json", "pr.json", fail_on_regression=5.0)
+>>> print(diff.takeaway)
+Compared 3 benchmarks: 2 improved, 1 regressed, 0 unchanged; worst regression nested (+7.3%, 44→47.2 ms); FAILED >5% gate (nested).
+>>> diff.failed
+True
 ```
+<!-- END mintchip:python-swe -->
 
 **Themes:** `theme="auto"` (default, follows light/dark CSS), `"light"`, `"dark"`, `"mono"`, plus
 zero-yellow **`"mint"`** and **`"mint_dark"`** (every role ≥ 4.5:1 WCAG AA contrast, matching

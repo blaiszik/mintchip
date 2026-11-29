@@ -20,6 +20,8 @@ CLI Entry Point
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -397,7 +399,15 @@ def _tool_definitions() -> list[dict[str, Any]]:
                     "fail_on_regression": {
                         "type": "number",
                         "minimum": 0,
-                        "description": "Regression percentage threshold (sets failed=true if exceeded).",
+                        "description": (
+                            "Regression percentage threshold (sets failed=true if exceeded, or if "
+                            "a base benchmark is missing from head)."
+                        ),
+                    },
+                    "allow_missing": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Do not fail the gate for base benchmarks missing from head.",
                     },
                     "ci_gate": {
                         "type": "boolean",
@@ -505,24 +515,46 @@ class MCPServer:
         return None if is_notification else _rpc_error(req_id, -32601, f"Method not found: {method}")
 
     def serve(self, stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
-        """Read newline-delimited JSON-RPC 2.0 requests from ``stdin`` and write responses to ``stdout``."""
-        in_stream = stdin if stdin is not None else sys.stdin
-        out_stream = stdout if stdout is not None else sys.stdout
+        """Read newline-delimited JSON-RPC 2.0 requests from ``stdin`` and write responses to ``stdout``.
 
+        Both streams are read and written as UTF-8 whatever the locale (a Windows code page
+        would fail on the first glyph), and each message is handled on its own: a message
+        that cannot be parsed or that raises gets a JSON-RPC error, and the session goes on."""
+        raw_in = stdin if stdin is not None else sys.stdin
+        raw_out = stdout if stdout is not None else sys.stdout
+        in_stream, out_stream = _utf8(raw_in, write=False), _utf8(raw_out, write=True)
+        try:
+            self._serve_lines(in_stream, out_stream)
+        finally:  # hand the byte buffers back without closing them
+            for wrapped, raw in ((in_stream, raw_in), (out_stream, raw_out)):
+                if wrapped is not raw:
+                    with contextlib.suppress(OSError, ValueError):
+                        wrapped.flush()
+                        wrapped.detach()
+        return 0
+
+    def _serve_lines(self, in_stream: TextIO, out_stream: TextIO) -> None:
         for raw_line in in_stream:
             line = raw_line.strip()
             if not line:
                 continue
             try:
                 msg = json.loads(line)
-            except json.JSONDecodeError as exc:
+            except (ValueError, RecursionError) as exc:
                 resp = _rpc_error(None, -32700, f"Parse error: {exc}")
             else:
-                resp = self.handle_request(msg)
+                try:
+                    resp = self.handle_request(msg)
+                except Exception as exc:  # noqa: BLE001 - keep the session alive
+                    req_id = msg.get("id") if isinstance(msg, Mapping) else None
+                    resp = _rpc_error(req_id, -32603, f"Internal error: {type(exc).__name__}: {exc}")
             if resp is not None:
-                out_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                try:
+                    out = json.dumps(resp, ensure_ascii=False)
+                except (TypeError, ValueError, RecursionError) as exc:
+                    out = json.dumps(_rpc_error(resp.get("id"), -32603, f"Internal error: {exc}"))
+                out_stream.write(out + "\n")
                 out_stream.flush()
-        return 0
 
     def _call_tool(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         handlers = {
@@ -545,6 +577,8 @@ class MCPServer:
             return _tool_error(msg)
         except (TypeError, ValueError, OSError) as exc:
             return _tool_error(str(exc))
+        except Exception as exc:  # noqa: BLE001 - report it to the model, keep serving
+            return _tool_error(f"mintchip internal error in {name}: {type(exc).__name__}: {exc}")
 
     def _tool_chip(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         kind = arguments.get("kind")
@@ -620,11 +654,7 @@ class MCPServer:
             )
         else:
             primary = json.dumps(structured, indent=2, ensure_ascii=ascii_only)
-        return {
-            "isError": False,
-            "content": [{"type": "text", "text": primary}],
-            "structuredContent": structured,
-        }
+        return _tool_result(primary, fmt, structured)
 
     def _tool_render(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         text = arguments.get("text")
@@ -666,11 +696,7 @@ class MCPServer:
             "warnings": warnings,
             "check_notes": check_notes,
         }
-        return {
-            "isError": False,
-            "content": [{"type": "text", "text": rendered}],
-            "structuredContent": structured,
-        }
+        return _tool_result(rendered, fmt, structured)
 
     def _tool_table(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         rows = arguments.get("rows")
@@ -736,11 +762,7 @@ class MCPServer:
             primary = json.dumps(tbl.to_dict(), indent=2, ensure_ascii=ascii_only)
         else:
             primary = json.dumps(structured, indent=2, ensure_ascii=ascii_only)
-        return {
-            "isError": False,
-            "content": [{"type": "text", "text": primary}],
-            "structuredContent": structured,
-        }
+        return _tool_result(primary, fmt, structured)
 
     def _tool_from(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         raw_input = arguments.get("input")
@@ -815,11 +837,7 @@ class MCPServer:
             primary = json_out
         else:
             primary = json.dumps(structured, indent=2, ensure_ascii=ascii_only)
-        return {
-            "isError": False,
-            "content": [{"type": "text", "text": primary}],
-            "structuredContent": structured,
-        }
+        return _tool_result(primary, fmt, structured)
 
     def _tool_diff(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         base_arg = arguments.get("base")
@@ -849,6 +867,7 @@ class MCPServer:
         hib = arguments.get("higher_is_better")
         if hib is not None and not isinstance(hib, bool):
             raise ChipError("mintchip_diff: 'higher_is_better' must be true, false, or null.")
+        allow_missing = bool(arguments.get("allow_missing", False))
 
         base_text, base_src = _maybe_read_file(base_arg)
         head_text, head_src = _maybe_read_file(head_arg)
@@ -861,6 +880,7 @@ class MCPServer:
             fail_on_regression=fail_thr,
             title=arguments.get("title"),
             ci_gate=ci_gate,
+            allow_missing=allow_missing,
         )
 
         text_out = render_diff(res, format="text", ascii=ascii_only, theme=theme, matrix=matrix)
@@ -894,11 +914,7 @@ class MCPServer:
             primary = json.dumps(json_payload, indent=2, ensure_ascii=ascii_only)
         else:
             primary = json.dumps(structured, indent=2, ensure_ascii=ascii_only)
-        return {
-            "isError": False,
-            "content": [{"type": "text", "text": primary}],
-            "structuredContent": structured,
-        }
+        return _tool_result(primary, fmt, structured)
 
 
 def _rpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -907,6 +923,44 @@ def _rpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
 
 def _rpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+_INLINE_NOTE_FORMATS = frozenset({"text", "ansi", "md"})
+
+
+def _tool_result(primary: str, fmt: str, structured: Mapping[str, Any]) -> dict[str, Any]:
+    """A successful tool result whose ``content`` carries the warnings and check notes too.
+
+    Clients show the model ``content``, not ``structuredContent``, so a distortion warning
+    kept only in the latter is never seen. For text, ANSI and Markdown the notes follow the
+    output in the same text block; for SVG, HTML, JSON and ``all`` they go in a second text
+    block so the primary payload stays valid markup or JSON."""
+    blocks = []
+    for title, key in (("warnings", "warnings"), ("check notes", "check_notes")):
+        items = structured.get(key) or ()
+        if items:
+            blocks.append(f"{title}:\n" + "\n".join(f"- {w}" for w in items))
+    content = [{"type": "text", "text": primary}]
+    if blocks:
+        extra = "\n\n".join(blocks)
+        if fmt in _INLINE_NOTE_FORMATS:
+            content[0]["text"] = f"{primary.rstrip(chr(10))}\n\n{extra}"
+        else:
+            content.append({"type": "text", "text": extra})
+    return {"isError": False, "content": content, "structuredContent": dict(structured)}
+
+
+def _utf8(stream: Any, *, write: bool) -> Any:
+    """``stream`` re-wrapped as UTF-8 when it is a byte-backed text stream in another encoding."""
+    enc = (getattr(stream, "encoding", None) or "utf-8").lower().replace("-", "").replace("_", "")
+    buf = getattr(stream, "buffer", None)
+    if enc == "utf8" or buf is None:
+        return stream
+    if write:
+        with contextlib.suppress(OSError, ValueError):
+            stream.flush()
+        return io.TextIOWrapper(buf, encoding="utf-8", newline="\n", write_through=True)
+    return io.TextIOWrapper(buf, encoding="utf-8", errors="replace")
 
 
 def _tool_error(message: str) -> dict[str, Any]:

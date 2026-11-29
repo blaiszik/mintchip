@@ -6,6 +6,7 @@ import re
 import pytest
 
 import mintchip as mc
+from mintchip.cli import run
 
 LOSS = [1.84, 1.32, 0.96, 0.74, 0.61, 0.52, 0.46, 0.43, 0.42]
 ROWS = [
@@ -357,3 +358,64 @@ def test_tsv_and_jsonl_files(tmp_path) -> None:
 
     with pytest.raises(mc.ChipError, match=r"\.jsonl.*\.tsv"):
         mc.table(tmp_path / "r.yaml")
+
+
+def test_a_column_key_no_row_has_is_an_error_with_a_suggestion() -> None:
+    """A misspelt key used to render a column of "—" with exit 0."""
+    with pytest.raises(mc.ChipError, match="'accuracy' is not a key of any row") as e:
+        mc.table(ROWS, {"model": "text", "accuracy": "bar"})
+    assert "Did you mean 'acc'?" in e.value.fix_hint and "'loss'" in e.value.fix_hint
+    assert mc.table(ROWS, {"model": "text", "loss": "spark"}).rows[2][1] is None, (
+        "a key some rows lack is still an empty cell there"
+    )
+    code, out, err = run(["table", "-", "--col", "model", "--col", "accuracy:bar"],
+                         json.dumps([{"model": "a", "acc": 0.8}]))  # fmt: skip
+    assert (code, out) == (2, "") and "Did you mean 'acc'?" in err
+
+
+def test_ordered_triples_are_inferred_as_ci_with_a_warning() -> None:
+    rows = [{"model": "a", "lift": [0.08, 0.05, 0.11]}, {"model": "b", "lift": [0.01, -0.02, 0.04]}]
+    t = mc.table(rows)
+    assert [c.kind for c in t.columns] == ["text", "ci"]
+    assert t.rows[0][1].text(compact=True).startswith("+0.08"), "headlined by the estimate"
+    assert any("drawn as a ci" in w and "lift:spark" in w for w in t.warnings)
+    given = mc.table(rows, {"model": "text", "lift": "spark"})
+    assert given.columns[1].kind == "spark" and not any("drawn as a ci" in w for w in given.warnings)
+    unordered = [{"lift": [0.08, 0.5, 0.11]}, {"lift": [1, 2, 3]}]
+    assert mc.table(unordered).columns[0].kind == "spark", "est outside [lo, hi]: a series"
+    assert mc.table([{"s": [3, 2, 1, 0]}]).columns[0].kind == "spark"
+    csv_rows = [{"lift": "0.08 0.05 0.11"}, {"lift": ""}, {"lift": "0.01 -0.02 0.04"}]
+    assert mc.table(csv_rows).columns[0].kind == "ci", "CSV strings and empty cells too"
+    code, out, err = run(["table", "-"], json.dumps(rows))
+    assert code == 0 and "[" in out and "drawn as a ci" in err
+
+
+def test_highlight_or_baseline_matching_no_row_warns() -> None:
+    t = mc.table(ROWS, COLS, highlight=["nobody", "retrieval"], baseline="baseline")
+    assert [w for w in t.warnings if "matches no row" in w] == [
+        "highlight 'nobody' matches no row in column 'model'; nothing is emphasised."
+    ]
+    near = mc.table(ROWS, COLS, baseline="baselin")
+    assert any("Did you mean 'baseline'?" in w for w in near.warnings)
+    no_text = mc.table([{"acc": 0.8}], highlight="a")
+    assert any("no text column" in w for w in no_text.warnings)
+    assert not any("matches no row" in w for w in mc.table(ROWS, COLS, highlight="warmup").warnings)
+
+
+def test_a_highlighted_row_bolds_its_words_not_its_glyphs() -> None:
+    """Bold Braille and box glyphs come from another face (a dense dot grid on macOS), so
+    emphasis bolds the name and numbers and leaves every mark the shape of the other rows."""
+    t = mc.table(ROWS, COLS, highlight="retrieval")
+    hi, other = _body(t.text(color=True, matrix=True))[:2]
+    bold = re.compile(r"\x1b\[1m")
+    on = True  # the row opens bold
+    for m in re.finditer(r"\x1b\[(\d+)m|([^\x1b])", hi):
+        if m[1] in ("0", "22"):
+            on = False
+        elif m[1] == "1":
+            on = True
+        elif m[2] and ("⠀" <= m[2] <= "⣿" or m[2] in "├┤─●○│[]▏█▌·"):
+            assert not on, f"glyph {m[2]!r} is bold"
+    assert bold.match(hi) and "retrieval" in hi
+    plain = re.sub(r"\x1b\[\d+(;\d+)*m", "", hi)
+    assert plain.startswith("▸ retrieval") and "" not in plain and "" not in other

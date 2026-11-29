@@ -504,6 +504,7 @@ def _cmd_diff_with_theme(args: argparse.Namespace) -> int:
             fail_on_regression=args.fail_on_regression,
             title=args.title,
             ci_gate=not args.no_ci_gate,
+            allow_missing=args.allow_missing,
         )
         tbl_html = res.table.html(theme=theme_name)
         takeaway = res.takeaway
@@ -525,12 +526,8 @@ def _cmd_diff_with_theme(args: argparse.Namespace) -> int:
 
     warn_code = _warn(res.warnings, args.strict)
     if res.failed:
-        names = ", ".join(
-            f"{r.name} ({_diff._format_pct(r.pct_change)})" for r in res.regressions
-        )
-        _err(
-            f"mintchip: diff: regression exceeded {res.fail_threshold:g}% threshold: {names}"
-        )
+        for line in _diff._failure_lines(res):
+            _err(line)
         return 1
     return warn_code
 

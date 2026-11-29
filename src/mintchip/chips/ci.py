@@ -5,8 +5,9 @@ Text: ``+0.08 (95% CI +0.05 to +0.11) [·│···├─●─┤·]``; compact 
 hollow (``○``) when the interval crosses the reference: shape says it, not colour. The estimate
 and both bounds share one decimal place: the fewest at which rounding moves none of them by more
 than 3% of the interval width (``fmt.resolving``), so ``+0.031 (… +0.012 to +0.050)``.
-SVG: a whisker with end ticks, a solid or hollow dot, a context reference line. Drawn alone, it
-spans just its marks; the text track keeps a margin cell, which is axis, not blank.
+SVG: a whisker with end ticks, a solid or hollow dot, a context reference line joined to the
+whisker by a faint axis across the scale. Drawn alone, it spans just its marks; the text track
+keeps a margin cell, which is axis, not blank.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from ..spec import (
 CELLS = 11
 PAD = 0.16  # natural domain margin, as a fraction of the drawn extent (text track cells)
 FIT = 0.02  # the SVG's margin when drawn on its own scale: room for a dot at an end
+AXIS_W = 1.5  # the faint axis joining a reference to the interval: the reference tick's tone
 
 
 @chip(
@@ -180,6 +182,9 @@ def _svg(chip: Chip, c: Canvas) -> None:
     y = c.mid
     ref = s["reference"]
     if ref is not None and c.contains(ref):
+        # a faint axis under the whole scale joins the reference tick to the interval, so the
+        # tick reads as a point on the interval's scale, not a stray "|" beside it
+        c.line(c.left, y, c.right, y, role="context", width=AXIS_W)
         x = c.x(ref)
         c.line(x, 1.5, x, 14.5, role="context")
     x1, x2 = c.x(s["lo"]), c.x(s["hi"])

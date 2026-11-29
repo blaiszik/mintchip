@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from mintchip.cli import run
 from mintchip.ingest import detect_format, ingest
 
@@ -135,7 +137,7 @@ def test_ingest_git_diff_and_auto() -> None:
     assert chip.label == "Changed lines"
     code, out, err = run(["from", "git-diff"], GIT_NUMSTAT)
     assert code == 0
-    assert "54·31·12" in out
+    assert "src 54·tests 31·docs 12" in out, "the text names the parts"
     assert "%" in out
     assert err == "" or "half-height" in err
 
@@ -512,7 +514,7 @@ def test_ingest_format_aliases_and_json_shorthand(tmp_path: Path) -> None:
     assert (code, err_j) == (0, "") and "rows" in json.loads(out_j)
 
     code, out_git, _ = run(["from", "git"], GIT_NUMSTAT)
-    assert code == 0 and "54·31·12" in out_git
+    assert code == 0 and "src 54·tests 31·docs 12" in out_git
 
     code, out_go, err_go = run(["from", "go"], GO_BENCH_BASE)
     assert (code, err_go) == (0, "") and "BenchmarkParse" in out_go
@@ -554,3 +556,52 @@ def test_ingest_format_aliases_and_json_shorthand(tmp_path: Path) -> None:
     assert (code_d, err_d) == (0, "")
     payload = json.loads(out_d)
     assert payload["failed"] is False and len(payload["rows"]) == 2
+
+
+def test_diff_base_zero_and_missing_benchmarks_fail_the_gate(tmp_path: Path) -> None:
+    """0 -> 1 used to be "unchanged" (pct 0.0) and a dropped benchmark only warned; both
+    passed a --fail-on-regression gate."""
+    b, h = tmp_path / "b.json", tmp_path / "h.json"
+    b.write_text(json.dumps({"x": 0, "y": 10, "slow": 5}), encoding="utf-8")
+    h.write_text(json.dumps({"x": 1, "y": 10}), encoding="utf-8")
+    code, out, err = run(["diff", str(b), str(h), "--fail-on-regression", "5"])
+    assert code == 1 and "1 regressed" in out
+    assert "x: base is 0, so its percent change is undefined; counted as a regression" in err
+    assert "regression exceeded 5% threshold: x (% undefined, base 0)" in err
+    assert "missing from HEAD: slow (pass --allow-missing" in err
+
+    code, out, err = run(["diff", str(b), str(h), "--fail-on-regression", "5", "--allow-missing"])
+    assert code == 1 and "--allow-missing if" not in err, "x still regressed"
+
+    h.write_text(json.dumps({"x": 0, "y": 10}), encoding="utf-8")
+    code, _, err = run(["diff", str(b), str(h), "--fail-on-regression", "5"])
+    assert code == 1 and "missing from HEAD: slow" in err and "threshold" not in err
+    code, _, err = run(["diff", str(b), str(h), "--fail-on-regression", "5", "--allow-missing"])
+    assert code == 0 and "missing from HEAD" in err, "allowed, but still announced"
+    code, _, _ = run(["diff", str(b), str(h)])
+    assert code == 0, "no gate, no failure"
+
+    from mintchip.diff import diff_benchmarks, load_benchmark_entries
+
+    up = diff_benchmarks(load_benchmark_entries('{"acc": 0}'), load_benchmark_entries('{"acc": 2}'))
+    assert up.rows[0].higher_is_better and not up.rows[0].pct_defined
+    assert "1 improved" in up.takeaway, "classified by the delta's sign and the direction"
+    h.write_text(json.dumps({"x": 1}), encoding="utf-8")
+    code, out, _ = run(["diff", str(b), str(h), "--json"])
+    row = json.loads(out)["rows"][0]
+    assert row["pct_change"] is None and json.loads(out)["missing"] == ["y", "slow"], "JSON"
+
+
+def test_diff_benchmarks_takes_paths_or_text(tmp_path: Path) -> None:
+    import mintchip as mc
+
+    (tmp_path / "main.json").write_text(json.dumps({"a": 10.0}), encoding="utf-8")
+    (tmp_path / "pr.json").write_text(json.dumps({"a": 12.0}), encoding="utf-8")
+    res = mc.diff_benchmarks(str(tmp_path / "main.json"), tmp_path / "pr.json",
+                             fail_on_regression=5.0)  # fmt: skip
+    assert res.failed and "a (+20.0%" in res.takeaway
+    assert mc.diff_benchmarks('{"a": 10}', '{"a": 9}').rows[0].delta == -1
+    with pytest.raises(mc.ChipError, match="base file not found: 'nope.json'"):
+        mc.diff_benchmarks("nope.json", '{"a": 1}')
+    with pytest.raises(mc.ChipError, match="list of BenchEntry"):
+        mc.diff_benchmarks([1, 2], '{"a": 1}')  # type: ignore[list-item]

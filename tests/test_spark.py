@@ -5,8 +5,7 @@ import re
 import pytest
 
 import mintchip as mc
-from mintchip.chips.spark import BAND_H, CELLS
-from mintchip.render.svg_base import BAND_OPACITY, WASH_OPACITY
+from mintchip.chips.spark import BAND_H, BAND_TINT, CELLS
 
 
 def test_single_spike_survives_downsampling() -> None:
@@ -34,15 +33,23 @@ def test_full_value_states_the_range_compact_does_not() -> None:
     assert mc.spark([5, 5, 5]).text() == "5 ▅▅▅", "a flat series has no range to state"
 
 
-def test_a_narrow_band_is_drawn_tall_enough_to_see() -> None:
+def test_a_narrow_band_is_drawn_as_a_region_behind_the_line() -> None:
+    """At 1x a 3-unit grey band under the line read as an underline: it is an accent tint at
+    least BAND_H tall, kept inside the chip, still covering the band's true extent."""
     svg = mc.REGISTRY["spark"].example_chip().svg()
-    band = re.search(r'<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"', svg)
+    band = re.search(r'<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" '
+                     r'style="([^"]+)"', svg)
     assert band and float(band[2]) == BAND_H, "0.38-0.48 is 0.75 units true; drawn at BAND_H"
-    true_mid = 13.5 - (0.43 - 0.38) / (1.84 - 0.38) * 11
-    assert abs(float(band[1]) + BAND_H / 2 - true_mid) < 0.01, "about the band's true centre"
-    assert f"fill-opacity:{BAND_OPACITY}" in svg
+    top, bottom = float(band[1]), float(band[1]) + BAND_H
+    true_top, true_bottom = (13.5 - (v - 0.38) / (1.84 - 0.38) * 11 for v in (0.48, 0.38))
+    assert top <= true_top and bottom >= true_bottom and bottom <= 15.5, "covers it, inside"
+    assert band[3] == f"fill:var(--mc-accent, #3B7DDD);fill-opacity:{BAND_TINT}", "a tint"
+    assert svg.index("<rect") < svg.index("<path"), "behind the line"
+    mid = mc.spark([1, 2, 3], band=(1.9, 2.1)).svg()
+    y = float(re.search(r'<rect x="[\d.]+" y="([\d.]+)"', mid)[1])
+    assert abs(y + BAND_H / 2 - 8) < 0.01, "away from an edge it stays about its true centre"
     wide = mc.spark([1, 2, 3], band=(1.5, 2.5)).svg()
-    assert f"fill-opacity:{WASH_OPACITY}" in wide, "a band tall enough keeps the light wash"
+    assert 'height="5.5"' in wide, "a band tall enough is drawn at its true height"
 
 
 def test_low_variation_is_announced() -> None:
@@ -67,8 +74,9 @@ def test_gaps_band_reference_and_direction() -> None:
     c = mc.spark([3, 2, None, 1], band=(0, 4), reference=2, higher_is_better=False)
     assert "·" in c.text()
     svg = c.svg()
-    assert "fill-opacity:0.16" in svg and "stroke-dasharray" in svg
-    assert "var(--mc-good" in svg and "var(--mc-accent" not in svg
+    assert f"fill-opacity:{BAND_TINT}" in svg and "stroke-dasharray" in svg
+    end = svg[svg.index("<circle") :]
+    assert "var(--mc-good" in end and "var(--mc-accent" not in end, "the end point, by direction"
     assert "var(--mc-bad" in mc.spark([1, 2], higher_is_better=False).svg()
     assert "var(--mc-accent" in mc.spark([1, 2]).svg()
 

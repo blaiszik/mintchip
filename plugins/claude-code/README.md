@@ -16,7 +16,14 @@ uv tool install mintchip
 Install directly from the repository marketplace (`.claude-plugin/marketplace.json`):
 
 ```bash
-claude plugin install https://github.com/blaiszik/mintchip --path plugins/claude-code
+claude plugin install mintchip --marketplace https://github.com/blaiszik/mintchip.git
+```
+
+Or, inside Claude Code:
+
+```text
+/plugin marketplace add blaiszik/mintchip
+/plugin install mintchip@mintchip
 ```
 
 Or load directly from a local checkout:
