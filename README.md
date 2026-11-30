@@ -1,6 +1,6 @@
 # mintchip
 
-**Word-sized graphics for the numbers in an agent's report — zero dependencies.**
+**Turn walls of agent numbers into crisp, scannable prose — with zero dependencies.**
 
 ![One command, every surface: an agent's wall of numbers becomes inline chips and a shared-scale table in the terminal, Markdown and HTML, and a clipped outlier is marked in the chip and named on stderr](https://raw.githubusercontent.com/blaiszik/mintchip/main/gallery/output/opener.gif)
 
@@ -17,13 +17,12 @@
 
 [Install](#install) · [Commands](#three-commands) · [SWE Pipes & Terminal Matrix](#swe-pipes-ci-benchmark-diffs--24-bit-terminal-matrix) · [18 Chips](#pick-a-chip-by-what-you-have) · [MCP & Agents](#for-agents) · [Python & Notebooks](#python) · [Live Gallery](https://blaiszik.github.io/mintchip/)
 
-**Why word-sized graphics?** Coding agents, terminal logs, and pull requests report numbers in
-text-first surfaces where full chart images are slow, noisy, or unsupported — leaving readers to
-scan walls of decimals by eye to spot a trend, a zero-crossing confidence interval, or a single
-outlier. Inspired by Tufte's sparklines, `mintchip` places the graphic right beside the number
-inside the sentence or table cell: plain Unicode/ASCII text, 24-bit terminal dot-matrix
-(`--matrix`), Markdown, SVG, and zero-JS popover HTML, using only the Python standard library
-(<15 ms startup).
+**Make every number readable at a glance.** The best agent updates, terminal runs, and pull
+requests let you spot a trend, a confidence interval, or a single outlier in a heartbeat — right
+inside the sentence, with no walls of decimals to decode. Inspired by Tufte's sparklines,
+`mintchip` tucks word-sized graphics directly beside each number across plain Unicode/ASCII text,
+24-bit terminal dot-matrix (`--matrix`), Markdown, SVG, and zero-JS popover HTML, using only the
+Python standard library (<15 ms startup).
 
 <!-- BEGIN mintchip:hero -->
 **Before**: the report as an agent usually writes it.
@@ -295,15 +294,16 @@ sentence; use `mintfig` for multi-panel plots or journal plates.
 - [Recipes](https://github.com/blaiszik/mintchip/blob/main/gallery/README.md#recipes-for-coding-agents)
   for test results, diff size, coverage, benchmarks, time per phase and context budget.
 
-## Escalation ladder (sister package: `mintfig`)
+## Escalation ladder (sister packages: `mintfig` & `mintmatter`)
 
-Use the smallest visual that fits the numbers:
+Use the lightest visual that makes the numbers shine:
 
 | What you are reporting | Reach for |
 |---|---|
 | 1–3 scalar numbers with no shape | Plain prose (no graphic needed) |
 | Inline trends, intervals, before/after deltas, pass/fail strips, or shared-scale tables in terminal, Markdown, or HTML | **`mintchip`** (zero dependencies) |
-| Standalone charts, multi-panel figures, Matplotlib/Seaborn audits (`mint.check`), or journal PDF plates | **[`mintfig`](https://github.com/blaiszik/mintfig)** (`pip install "mintfig[chip]"` installs both with shared light/dark themes and `mint.brief()` integration) |
+| Standalone charts, multi-panel figures, 2×4 terminal charts, slides, or journal PDF plates | **[`mintfig`](https://github.com/blaiszik/mintfig)** (`pip install "mintfig[chip]"` installs both with shared light/dark themes and `mint.brief()` integration) |
+| Materials & chemistry figures from CIF, XRD, spectra, electrochemistry, or microscopy files | **[`mintmatter`](https://github.com/blaiszik/mintmatter)** (39 domain panel kinds, journal presets, and 16:9 talk slides) |
 
 ## Design rules
 
